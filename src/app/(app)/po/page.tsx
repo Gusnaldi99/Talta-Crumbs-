@@ -23,7 +23,6 @@ export default async function PoPage() {
 
   const [
     ordersRes,
-    orderItemsRes,
     productsRes,
     customersRes,
     recipesRes,
@@ -38,7 +37,6 @@ export default async function PoPage() {
       .eq("order_type", "PREORDER")
       .order("pickup_at", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
-    supabase.from("transaction_items").select("*").eq("store_id", store.id),
     supabase
       .from("products")
       .select("*")
@@ -63,6 +61,18 @@ export default async function PoPage() {
       .eq("store_id", store.id)
       .eq("is_active", true),
   ]);
+
+  const orders = (ordersRes.data ?? []) as TransactionRow[];
+  const orderIds = orders.map((o) => o.id);
+  const orderItems: TransactionItemRow[] = [];
+  for (let i = 0; i < orderIds.length; i += 200) {
+    const { data } = await supabase
+      .from("transaction_items")
+      .select("*")
+      .eq("store_id", store.id)
+      .in("transaction_id", orderIds.slice(i, i + 200));
+    if (data) orderItems.push(...(data as TransactionItemRow[]));
+  }
 
   const products = (productsRes.data ?? []) as ProductRow[];
   const recipes = (recipesRes.data ?? []) as RecipeItemRow[];
@@ -111,8 +121,8 @@ export default async function PoPage() {
   return (
     <PoClient
       store={store}
-      orders={(ordersRes.data ?? []) as TransactionRow[]}
-      orderItems={(orderItemsRes.data ?? []) as TransactionItemRow[]}
+      orders={orders}
+      orderItems={orderItems}
       products={products}
       customers={(customersRes.data ?? []) as CustomerRow[]}
       recipesByProductId={recipesByProductId}

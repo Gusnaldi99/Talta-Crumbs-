@@ -29,59 +29,18 @@ export async function saveProductAction(input: z.input<typeof saveProductSchema>
   const { store } = await getAuthAndStore();
   const supabase = await createClient();
 
-  let productId = parsed.data.id ?? null;
+  const { error } = await supabase.rpc("save_product_with_recipe", {
+    p_store_id: store.id,
+    p_product_id: parsed.data.id ?? null,
+    p_name: parsed.data.name,
+    p_image_url: parsed.data.image_url ?? null,
+    p_yield_per_batch: parsed.data.yield_per_batch,
+    p_target_margin_pct: parsed.data.target_margin_pct,
+    p_selling_price: parsed.data.selling_price,
+    p_recipe_items: parsed.data.recipe_items,
+  });
 
-  if (productId) {
-    const { error } = await supabase
-      .from("products")
-      .update({
-        name: parsed.data.name,
-        image_url: parsed.data.image_url ?? null,
-        yield_per_batch: parsed.data.yield_per_batch,
-        target_margin_pct: parsed.data.target_margin_pct,
-        selling_price: parsed.data.selling_price,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", productId)
-      .eq("store_id", store.id);
-
-    if (error) return { error: error.message };
-
-    await supabase
-      .from("recipe_items")
-      .delete()
-      .eq("product_id", productId)
-      .eq("store_id", store.id);
-  } else {
-    const { data, error } = await supabase
-      .from("products")
-      .insert({
-        store_id: store.id,
-        name: parsed.data.name,
-        image_url: parsed.data.image_url ?? null,
-        yield_per_batch: parsed.data.yield_per_batch,
-        target_margin_pct: parsed.data.target_margin_pct,
-        selling_price: parsed.data.selling_price,
-      })
-      .select("id")
-      .single();
-
-    if (error || !data) {
-      return { error: error?.message ?? "Gagal menyimpan produk." };
-    }
-    productId = data.id;
-  }
-
-  if (parsed.data.recipe_items.length > 0 && productId) {
-    const rows = parsed.data.recipe_items.map((item) => ({
-      store_id: store.id,
-      product_id: productId,
-      ingredient_id: item.ingredient_id,
-      quantity_used: item.quantity_used,
-    }));
-    const { error: recipeErr } = await supabase.from("recipe_items").insert(rows);
-    if (recipeErr) return { error: recipeErr.message };
-  }
+  if (error) return { error: error.message };
 
   revalidatePath("/resep");
   revalidatePath("/kasir");

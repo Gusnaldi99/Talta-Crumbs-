@@ -16,7 +16,10 @@ Panduan setup lokal hingga deploy produksi **Talta Crumbs Web** menggunakan **Su
 ## 2. Setup Supabase Cloud
 
 1. Buat project baru di Supabase (pilih region terdekat: **Singapore / `ap-southeast-1`**).
-2. Buka **SQL Editor** di dashboard Supabase, lalu jalankan isi file `supabase/migrations/0001_initial_schema.sql` untuk membuat seluruh tabel, index, fungsi `is_my_store()`, dan policy RLS.
+2. Buka **SQL Editor** di dashboard Supabase, lalu jalankan file migrasi berikut **secara berurutan**:
+   - `supabase/migrations/0001_initial_schema.sql` (tabel, index, `is_my_store()`, RLS, bucket storage)
+   - `supabase/migrations/0002_public_open_po.sql` (kolom alamat, toggle Open PO, RPC katalog & submit Open PO)
+   - `supabase/migrations/0003_production_hardening.sql` (batas validasi Open PO, proteksi kontak pelanggan, zona waktu WIB, dan RPC atomik order/resep)
 3. Buka **Storage**:
    - Buat bucket bernama `talta-assets` (Private atau Public sesuai konfigurasi URL di `src/lib/supabase/storage.ts`, dengan policy upload/delete berbasis `{store_id}/`).
 4. Buka **Authentication -> Users**:
@@ -61,6 +64,7 @@ Panduan setup lokal hingga deploy produksi **Talta Crumbs Web** menggunakan **Su
 5. Setelah domain Vercel aktif (misal `https://talta-crumbs.vercel.app`), kembali ke **Supabase -> Authentication -> URL Configuration**:
    - Isi **Site URL** dengan URL produksi Vercel.
    - Tambahkan URL produksi ke **Redirect URLs**.
+6. **(Disarankan sebelum link `/open-po/[storeId]` disebar publik luas):** aktifkan **Vercel Firewall / WAF Rate Limiting** pada path `/open-po/*` (mis. maks 10 request/menit per IP) atau tambahkan Cloudflare Turnstile sebagai lapisan anti-spam tambahan di atas honeypot dan validasi batas qty di database.
 
 ---
 

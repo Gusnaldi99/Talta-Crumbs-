@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Bar,
   BarChart,
@@ -20,47 +21,41 @@ import type {
 } from "@/lib/supabase/types";
 import { voidOrderAction } from "@/actions/orders";
 import { ReceiptModal } from "@/components/pos/ReceiptCard";
-import { formatDateShortId, formatDateTimeId, formatRupiah } from "@/lib/format";
+import {
+  formatDateShortId,
+  formatDateTimeId,
+  formatRupiah,
+  getJakartaMonthStart,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface Props {
   store: StoreRow;
+  range: RangeFilter;
   transactions: TransactionRow[];
   transactionItems: TransactionItemRow[];
   operationalCosts: OperationalCostRow[];
 }
 
-type RangeFilter = "TODAY" | "WEEK" | "MONTH" | "ALL";
+export type RangeFilter = "TODAY" | "WEEK" | "MONTH" | "ALL";
 
 export function DashboardClient({
   store,
+  range,
   transactions,
   transactionItems,
   operationalCosts,
 }: Props) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [range, setRange] = useState<RangeFilter>("MONTH");
+  const [visibleCount, setVisibleCount] = useState(20);
   const [receiptData, setReceiptData] = useState<{
     transaction: TransactionRow;
     items: TransactionItemRow[];
   } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(startOfToday);
-  startOfWeek.setDate(startOfWeek.getDate() - 6);
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-
-  function inRange(iso: string): boolean {
-    if (range === "ALL") return true;
-    const d = new Date(iso);
-    if (range === "TODAY") return d >= startOfToday;
-    if (range === "WEEK") return d >= startOfWeek;
-    return d >= startOfMonth;
-  }
-
-  const scopedTxs = transactions.filter((t) => inRange(t.created_at));
+  const scopedTxs = transactions;
   const paidTxs = scopedTxs.filter((t) => t.payment_status === "PAID");
 
   const totalOmzet = paidTxs.reduce((s, t) => s + t.total_amount, 0);
@@ -68,10 +63,7 @@ export function DashboardClient({
   const totalPacking = paidTxs.reduce((s, t) => s + t.total_packaging_cost, 0);
   const labaKotor = totalOmzet - totalHpp - totalPacking;
 
-  const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-    2,
-    "0"
-  )}-01`;
+  const currentMonthStr = getJakartaMonthStart();
   const scopedOpCost =
     range === "ALL"
       ? operationalCosts.reduce((s, c) => s + c.amount, 0)
@@ -231,7 +223,10 @@ export function DashboardClient({
             <button
               key={key}
               type="button"
-              onClick={() => setRange(key)}
+              onClick={() => {
+                setVisibleCount(20);
+                router.push(key === "MONTH" ? "/" : `/?range=${key}`);
+              }}
               className={cn(
                 "min-h-10 px-3.5 rounded-full border-2 border-ink text-xs font-extrabold",
                 range === key
@@ -367,7 +362,7 @@ export function DashboardClient({
           </p>
         ) : (
           <div className="space-y-2.5">
-            {scopedTxs.slice(0, 20).map((tx) => {
+            {scopedTxs.slice(0, visibleCount).map((tx) => {
               const items = itemsByTx.get(tx.id) ?? [];
               const isVoided = tx.payment_status === "VOIDED";
 
@@ -442,6 +437,17 @@ export function DashboardClient({
                 </div>
               );
             })}
+            {scopedTxs.length > visibleCount && (
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 20)}
+                  className="min-h-11 px-5 tactile-btn bg-surface text-ink font-bold text-xs"
+                >
+                  Tampilkan Lebih Banyak ({scopedTxs.length - visibleCount} tersisa)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

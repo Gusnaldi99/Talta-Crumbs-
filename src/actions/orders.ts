@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -10,6 +11,7 @@ import {
   calculatePackagingUnitCost,
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
+import { formatJakartaYymmdd } from "@/lib/format";
 import type {
   IngredientRow,
   PackagingItemRow,
@@ -39,65 +41,70 @@ const createOrderSchema = z.object({
     .min(1, "Pilih minimal 1 menu cookies."),
 });
 
+const updatePreOrderSchema = z.object({
+  transaction_id: z.string().uuid(),
+  customer_name: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
+  customer_phone: z.string().trim().max(30).nullable().optional(),
+  delivery_address: z.string().trim().max(250).nullable().optional(),
+  pickup_at: z.string().nullable().optional(),
+  items: z
+    .array(
+      z.object({
+        product_id: z.string().uuid(),
+        qty: z.coerce.number().int().positive(),
+      })
+    )
+    .min(1, "Pilih minimal 1 varian cookies."),
+});
+
 function generateInvoiceCode(orderType: "POS" | "PREORDER"): string {
-  const now = new Date();
-  const yy = String(now.getFullYear()).slice(-2);
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const dd = String(now.getDate()).padStart(2, "0");
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${orderType === "PREORDER" ? "PO" : "ORD"}-${yy}${mm}${dd}-${rand}`;
+  const yymmdd = formatJakartaYymmdd(new Date());
+  const rand = randomBytes(3).toString("hex").toUpperCase();
+  return `${orderType === "PREORDER" ? "PO" : "ORD"}-${yymmdd}-${rand}`;
 }
 
-export async function createOrderAction(
-  input: z.input<typeof createOrderSchema>
-): Promise<{
-  error?: string;
-  transaction?: TransactionRow;
-  items?: TransactionItemRow[];
-}> {
-  const parsed = createOrderSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Data pesanan tidak valid." };
-  }
-
-  const { store } = await getAuthAndStore();
-  const supabase = await createClient();
-
-  const productIds = parsed.data.items.map((i) => i.product_id);
+async function computeOrderSnapshots(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  storeId: string,
+  items: Array<{ product_id: string; qty: number }>
+) {
+  const productIds = items.map((i) => i.product_id);
 
   const [prodRes, recipeRes, ingRes, packItemRes, packRuleRes] = await Promise.all([
     supabase
       .from("products")
       .select("*")
-      .eq("store_id", store.id)
+      .eq("store_id", storeId)
       .in("id", productIds),
     supabase
       .from("recipe_items")
       .select("*")
-      .eq("store_id", store.id)
+      .eq("store_id", storeId)
       .in("product_id", productIds),
-    supabase.from("ingredients").select("*").eq("store_id", store.id),
+    supabase.from("ingredients").select("*").eq("store_id", storeId),
     supabase
       .from("packaging_items")
       .select("*")
-      .eq("store_id", store.id)
+      .eq("store_id", storeId)
       .eq("is_active", true),
     supabase
       .from("packaging_rules")
       .select("*")
-      .eq("store_id", store.id)
+      .eq("store_id", storeId)
       .eq("is_active", true),
   ]);
 
-  const products = (prodRes.data ?? []) as ProductRow[];
+  const prodMap = new Map(
+    ((prodRes.data ?? []) as ProductRow[]).map((p) => [p.id, p])
+  );
   const recipes = (recipeRes.data ?? []) as RecipeItemRow[];
-  const ingredients = (ingRes.data ?? []) as IngredientRow[];
-  const packItems = (packItemRes.data ?? []) as PackagingItemRow[];
+  const ingMap = new Map(
+    ((ingRes.data ?? []) as IngredientRow[]).map((i) => [i.id, i])
+  );
+  const packItemMap = new Map(
+    ((packItemRes.data ?? []) as PackagingItemRow[]).map((p) => [p.id, p])
+  );
   const packRules = (packRuleRes.data ?? []) as PackagingRuleRow[];
-
-  const prodMap = new Map(products.map((p) => [p.id, p]));
-  const ingMap = new Map(ingredients.map((i) => [i.id, i]));
-  const packItemMap = new Map(packItems.map((p) => [p.id, p]));
 
   let totalAmount = 0;
   let totalHpp = 0;
@@ -111,10 +118,10 @@ export async function createOrderAction(
     unit_price_snapshot: number;
   }> = [];
 
-  for (const reqItem of parsed.data.items) {
+  for (const reqItem of items) {
     const product = prodMap.get(reqItem.product_id);
     if (!product) {
-      return { error: "Salah satu produk tidak ditemukan." };
+      return { error: "Salah satu produk tidak ditemukan." as const };
     }
 
     const prodRecipes = recipes
@@ -144,7 +151,6 @@ export async function createOrderAction(
     });
   }
 
-  // Server-authoritative dynamic packaging calculation
   const ruleInputs: PackagingRuleInput[] = packRules
     .map((rule) => {
       const pItem = packItemMap.get(rule.packaging_item_id);
@@ -164,7 +170,49 @@ export async function createOrderAction(
 
   const packagingCalc = calculateOrderPackaging(totalCookiesQty, ruleInputs);
 
-  // Upsert customer for fast repeat order
+  return {
+    totalAmount,
+    totalHpp,
+    packagingCalc,
+    itemSnapshots,
+  };
+}
+
+export async function createOrderAction(
+  input: z.input<typeof createOrderSchema>
+): Promise<{
+  error?: string;
+  transaction?: TransactionRow;
+  items?: TransactionItemRow[];
+}> {
+  const parsed = createOrderSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Data pesanan tidak valid." };
+  }
+
+  const { store } = await getAuthAndStore();
+  const supabase = await createClient();
+
+  const calc = await computeOrderSnapshots(supabase, store.id, parsed.data.items);
+  if ("error" in calc) {
+    return { error: calc.error };
+  }
+
+  const { totalAmount, totalHpp, packagingCalc, itemSnapshots } = calc;
+
+  let cashReceived: number | null = null;
+  let changeAmount: number | null = null;
+  if (parsed.data.payment_method === "CASH") {
+    const providedCash = parsed.data.cash_received ?? totalAmount;
+    if (providedCash < totalAmount) {
+      return {
+        error: "Uang tunai yang diterima kurang dari total tagihan.",
+      };
+    }
+    cashReceived = providedCash;
+    changeAmount = cashReceived - totalAmount;
+  }
+
   let customerId: string | null = null;
   const cleanCustomerName = parsed.data.customer_name?.trim() || null;
 
@@ -189,60 +237,38 @@ export async function createOrderAction(
     customerId = customerRow?.id ?? null;
   }
 
-  const cashReceived =
-    parsed.data.payment_method === "CASH"
-      ? Math.max(totalAmount, parsed.data.cash_received ?? totalAmount)
-      : null;
-  const changeAmount =
-    cashReceived !== null ? Math.max(0, cashReceived - totalAmount) : null;
-
   const isPaid = parsed.data.payment_status === "PAID";
   const invoiceCode = generateInvoiceCode(parsed.data.order_type);
 
-  const { data: txData, error: txErr } = await supabase
-    .from("transactions")
-    .insert({
-      store_id: store.id,
-      customer_id: customerId,
-      customer_name_snapshot: cleanCustomerName,
-      delivery_address_snapshot: parsed.data.delivery_address?.trim() || null,
-      invoice_code: invoiceCode,
-      order_type: parsed.data.order_type,
-      production_status: parsed.data.order_type === "PREORDER" ? "WAITING" : "COMPLETED",
-      pickup_at: parsed.data.pickup_at || null,
-      payment_method: parsed.data.payment_method,
-      payment_status: parsed.data.payment_status,
-      total_amount: totalAmount,
-      total_hpp: totalHpp,
-      total_packaging_cost: packagingCalc.totalPackagingCost,
-      packaging_snapshot: packagingCalc.items,
-      cash_received: cashReceived,
-      change_amount: changeAmount,
-      paid_at: isPaid ? new Date().toISOString() : null,
-    })
-    .select("*")
-    .single();
+  const { data: rpcData, error: rpcErr } = await supabase.rpc("create_order_atomic", {
+    p_store_id: store.id,
+    p_customer_id: customerId,
+    p_customer_name_snapshot: cleanCustomerName,
+    p_delivery_address_snapshot: parsed.data.delivery_address?.trim() || null,
+    p_invoice_code: invoiceCode,
+    p_order_type: parsed.data.order_type,
+    p_production_status: parsed.data.order_type === "PREORDER" ? "WAITING" : "COMPLETED",
+    p_pickup_at: parsed.data.pickup_at || null,
+    p_payment_method: parsed.data.payment_method,
+    p_payment_status: parsed.data.payment_status,
+    p_total_amount: totalAmount,
+    p_total_hpp: totalHpp,
+    p_total_packaging_cost: packagingCalc.totalPackagingCost,
+    p_packaging_snapshot: packagingCalc.items,
+    p_cash_received: cashReceived,
+    p_change_amount: changeAmount,
+    p_paid_at: isPaid ? new Date().toISOString() : null,
+    p_items: itemSnapshots,
+  });
 
-  if (txErr || !txData) {
-    return { error: txErr?.message ?? "Gagal menyimpan transaksi." };
+  if (rpcErr || !rpcData) {
+    return { error: rpcErr?.message ?? "Gagal menyimpan transaksi." };
   }
 
-  const txRow = txData as TransactionRow;
-
-  const { data: insertedItems, error: itemsErr } = await supabase
-    .from("transaction_items")
-    .insert(
-      itemSnapshots.map((item) => ({
-        store_id: store.id,
-        transaction_id: txRow.id,
-        ...item,
-      }))
-    )
-    .select("*");
-
-  if (itemsErr) {
-    return { error: itemsErr.message };
-  }
+  const result = rpcData as {
+    transaction: TransactionRow;
+    items: TransactionItemRow[];
+  };
 
   revalidatePath("/");
   revalidatePath("/kasir");
@@ -250,8 +276,8 @@ export async function createOrderAction(
   revalidatePath("/pelanggan");
 
   return {
-    transaction: txRow,
-    items: (insertedItems ?? []) as TransactionItemRow[],
+    transaction: result.transaction,
+    items: result.items ?? [],
   };
 }
 
@@ -270,7 +296,8 @@ export async function markOrderPaidAction(
       paid_at: new Date().toISOString(),
     })
     .eq("id", transactionId)
-    .eq("store_id", store.id);
+    .eq("store_id", store.id)
+    .neq("payment_status", "VOIDED");
 
   if (error) return { error: error.message };
 
@@ -279,22 +306,6 @@ export async function markOrderPaidAction(
   revalidatePath("/po");
   return { success: true };
 }
-
-const updatePreOrderSchema = z.object({
-  transaction_id: z.string().uuid(),
-  customer_name: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
-  customer_phone: z.string().trim().max(30).nullable().optional(),
-  delivery_address: z.string().trim().max(250).nullable().optional(),
-  pickup_at: z.string().nullable().optional(),
-  items: z
-    .array(
-      z.object({
-        product_id: z.string().uuid(),
-        qty: z.coerce.number().int().positive(),
-      })
-    )
-    .min(1, "Pilih minimal 1 varian cookies."),
-});
 
 export async function updatePreOrderAction(
   input: z.input<typeof updatePreOrderSchema>
@@ -307,103 +318,12 @@ export async function updatePreOrderAction(
   const { store } = await getAuthAndStore();
   const supabase = await createClient();
 
-  const productIds = parsed.data.items.map((i) => i.product_id);
-  const [prodRes, recipeRes, ingRes, packItemRes, packRuleRes] = await Promise.all([
-    supabase
-      .from("products")
-      .select("*")
-      .eq("store_id", store.id)
-      .in("id", productIds),
-    supabase
-      .from("recipe_items")
-      .select("*")
-      .eq("store_id", store.id)
-      .in("product_id", productIds),
-    supabase.from("ingredients").select("*").eq("store_id", store.id),
-    supabase
-      .from("packaging_items")
-      .select("*")
-      .eq("store_id", store.id)
-      .eq("is_active", true),
-    supabase
-      .from("packaging_rules")
-      .select("*")
-      .eq("store_id", store.id)
-      .eq("is_active", true),
-  ]);
-
-  const prodMap = new Map(
-    ((prodRes.data ?? []) as ProductRow[]).map((p) => [p.id, p])
-  );
-  const recipes = (recipeRes.data ?? []) as RecipeItemRow[];
-  const ingMap = new Map(
-    ((ingRes.data ?? []) as IngredientRow[]).map((i) => [i.id, i])
-  );
-  const packItemMap = new Map(
-    ((packItemRes.data ?? []) as PackagingItemRow[]).map((p) => [p.id, p])
-  );
-  const packRules = (packRuleRes.data ?? []) as PackagingRuleRow[];
-
-  let totalAmount = 0;
-  let totalHpp = 0;
-  let totalCookiesQty = 0;
-  const itemSnapshots: Array<{
-    product_id: string;
-    product_name_snapshot: string;
-    qty: number;
-    unit_hpp_snapshot: number;
-    unit_price_snapshot: number;
-  }> = [];
-
-  for (const reqItem of parsed.data.items) {
-    const product = prodMap.get(reqItem.product_id);
-    if (!product) return { error: "Salah satu produk tidak ditemukan." };
-
-    const prodRecipes = recipes
-      .filter((r) => r.product_id === product.id)
-      .map((r) => {
-        const ing = ingMap.get(r.ingredient_id);
-        return {
-          purchasePrice: ing?.purchase_price ?? 0,
-          conversionRate: Number(ing?.conversion_rate ?? 1),
-          quantityUsed: Number(r.quantity_used),
-        };
-      });
-
-    const { unitHpp } = calculateBatchHpp(prodRecipes, product.yield_per_batch);
-    const unitPrice = Number(product.selling_price);
-
-    totalAmount += unitPrice * reqItem.qty;
-    totalHpp += unitHpp * reqItem.qty;
-    totalCookiesQty += reqItem.qty;
-
-    itemSnapshots.push({
-      product_id: product.id,
-      product_name_snapshot: product.name,
-      qty: reqItem.qty,
-      unit_hpp_snapshot: unitHpp,
-      unit_price_snapshot: unitPrice,
-    });
+  const calc = await computeOrderSnapshots(supabase, store.id, parsed.data.items);
+  if ("error" in calc) {
+    return { error: calc.error };
   }
 
-  const ruleInputs: PackagingRuleInput[] = packRules
-    .map((rule) => {
-      const pItem = packItemMap.get(rule.packaging_item_id);
-      if (!pItem) return null;
-      return {
-        packagingItemId: pItem.id,
-        name: pItem.name,
-        unitCost: calculatePackagingUnitCost(pItem.pack_price, pItem.units_per_pack),
-        ruleType: rule.rule_type,
-        minQty: rule.min_qty,
-        maxQty: rule.max_qty,
-        qtyUsed: rule.qty_used,
-        isActive: rule.is_active,
-      };
-    })
-    .filter((r): r is PackagingRuleInput => r !== null);
-
-  const packagingCalc = calculateOrderPackaging(totalCookiesQty, ruleInputs);
+  const { totalAmount, totalHpp, packagingCalc, itemSnapshots } = calc;
 
   const normalized = parsed.data.customer_name.replace(/\s+/g, " ").toLowerCase();
   const { data: customerRow } = await supabase
@@ -422,38 +342,21 @@ export async function updatePreOrderAction(
     .select("id")
     .single();
 
-  const { error: updateErr } = await supabase
-    .from("transactions")
-    .update({
-      customer_id: customerRow?.id ?? null,
-      customer_name_snapshot: parsed.data.customer_name,
-      delivery_address_snapshot: parsed.data.delivery_address?.trim() || null,
-      pickup_at: parsed.data.pickup_at || null,
-      total_amount: totalAmount,
-      total_hpp: totalHpp,
-      total_packaging_cost: packagingCalc.totalPackagingCost,
-      packaging_snapshot: packagingCalc.items,
-    })
-    .eq("id", parsed.data.transaction_id)
-    .eq("store_id", store.id);
+  const { error: rpcErr } = await supabase.rpc("update_preorder_atomic", {
+    p_store_id: store.id,
+    p_transaction_id: parsed.data.transaction_id,
+    p_customer_id: customerRow?.id ?? null,
+    p_customer_name_snapshot: parsed.data.customer_name,
+    p_delivery_address_snapshot: parsed.data.delivery_address?.trim() || null,
+    p_pickup_at: parsed.data.pickup_at || null,
+    p_total_amount: totalAmount,
+    p_total_hpp: totalHpp,
+    p_total_packaging_cost: packagingCalc.totalPackagingCost,
+    p_packaging_snapshot: packagingCalc.items,
+    p_items: itemSnapshots,
+  });
 
-  if (updateErr) return { error: updateErr.message };
-
-  await supabase
-    .from("transaction_items")
-    .delete()
-    .eq("transaction_id", parsed.data.transaction_id)
-    .eq("store_id", store.id);
-
-  const { error: itemsErr } = await supabase.from("transaction_items").insert(
-    itemSnapshots.map((item) => ({
-      store_id: store.id,
-      transaction_id: parsed.data.transaction_id,
-      ...item,
-    }))
-  );
-
-  if (itemsErr) return { error: itemsErr.message };
+  if (rpcErr) return { error: rpcErr.message };
 
   revalidatePath("/po");
   revalidatePath("/");
@@ -470,6 +373,7 @@ export async function deletePreOrderAction(transactionId: string) {
     .select("id, payment_status")
     .eq("id", transactionId)
     .eq("store_id", store.id)
+    .eq("order_type", "PREORDER")
     .single();
 
   if (!tx) return { error: "Pesanan PO tidak ditemukan." };
@@ -482,14 +386,16 @@ export async function deletePreOrderAction(transactionId: string) {
         void_reason: "Dibatalkan dari halaman PO",
       })
       .eq("id", transactionId)
-      .eq("store_id", store.id);
+      .eq("store_id", store.id)
+      .eq("order_type", "PREORDER");
     if (error) return { error: error.message };
   } else {
     const { error } = await supabase
       .from("transactions")
       .delete()
       .eq("id", transactionId)
-      .eq("store_id", store.id);
+      .eq("store_id", store.id)
+      .eq("order_type", "PREORDER");
     if (error) return { error: error.message };
   }
 

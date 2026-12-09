@@ -44,6 +44,7 @@ export function PublicOpenPoClient({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [honeypot, setHoneypot] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,13 +64,17 @@ export function PublicOpenPoClient({
     setError(null);
     setCart((prev) => ({
       ...prev,
-      [productId]: Math.max(0, (prev[productId] ?? 0) + delta),
+      [productId]: Math.min(500, Math.max(0, (prev[productId] ?? 0) + delta)),
     }));
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (honeypot.trim()) {
+      return;
+    }
 
     if (!name.trim()) {
       setError("Isi nama kamu dulu ya.");
@@ -221,6 +226,18 @@ export function PublicOpenPoClient({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Honeypot field hidden from human users to catch simple spam bots */}
+          <div className="sr-only" aria-hidden="true">
+            <label htmlFor="open-po-website">Website</label>
+            <input
+              id="open-po-website"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={honeypot}
+              onChange={(e) => setHoneypot(e.target.value)}
+            />
+          </div>
           {/* Step 1: Data Pemesan */}
           <section className="tactile-card p-5 space-y-4">
             <h2 className="text-base font-extrabold text-ink">1. Data Pemesan</h2>
