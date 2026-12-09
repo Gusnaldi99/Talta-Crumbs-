@@ -32,7 +32,7 @@ export default async function PoPage() {
   ] = await Promise.all([
     supabase
       .from("transactions")
-      .select("*")
+      .select("*, transaction_items(*)")
       .eq("store_id", store.id)
       .eq("order_type", "PREORDER")
       .order("pickup_at", { ascending: true, nullsFirst: false })
@@ -62,16 +62,17 @@ export default async function PoPage() {
       .eq("is_active", true),
   ]);
 
-  const orders = (ordersRes.data ?? []) as TransactionRow[];
-  const orderIds = orders.map((o) => o.id);
+  const rawOrders = (ordersRes.data ?? []) as Array<
+    TransactionRow & { transaction_items?: TransactionItemRow[] }
+  >;
+  const orders: TransactionRow[] = [];
   const orderItems: TransactionItemRow[] = [];
-  for (let i = 0; i < orderIds.length; i += 200) {
-    const { data } = await supabase
-      .from("transaction_items")
-      .select("*")
-      .eq("store_id", store.id)
-      .in("transaction_id", orderIds.slice(i, i + 200));
-    if (data) orderItems.push(...(data as TransactionItemRow[]));
+  for (const row of rawOrders) {
+    const { transaction_items, ...order } = row;
+    orders.push(order);
+    if (transaction_items && transaction_items.length > 0) {
+      orderItems.push(...transaction_items);
+    }
   }
 
   const products = (productsRes.data ?? []) as ProductRow[];

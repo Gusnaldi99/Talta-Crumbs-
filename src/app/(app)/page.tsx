@@ -15,27 +15,9 @@ function parseRange(raw?: string): RangeFilter {
   return upper && VALID_RANGES.has(upper) ? upper : "MONTH";
 }
 
-async function fetchTransactionItemsByTxIds(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  storeId: string,
-  txIds: string[]
-): Promise<TransactionItemRow[]> {
-  if (txIds.length === 0) return [];
-  const results: TransactionItemRow[] = [];
-  const chunkSize = 200;
-
-  for (let i = 0; i < txIds.length; i += chunkSize) {
-    const chunk = txIds.slice(i, i + chunkSize);
-    const { data } = await supabase
-      .from("transaction_items")
-      .select("*")
-      .eq("store_id", storeId)
-      .in("transaction_id", chunk);
-    if (data) results.push(...(data as TransactionItemRow[]));
-  }
-
-  return results;
-}
+type TransactionWithItems = TransactionRow & {
+  transaction_items?: TransactionItemRow[];
+};
 
 export default async function DashboardPage({
   searchParams,
@@ -51,7 +33,7 @@ export default async function DashboardPage({
 
   let txQuery = supabase
     .from("transactions")
-    .select("*")
+    .select("*, transaction_items(*)")
     .eq("store_id", store.id)
     .order("created_at", { ascending: false });
 
@@ -64,12 +46,17 @@ export default async function DashboardPage({
     supabase.from("operational_costs").select("*").eq("store_id", store.id),
   ]);
 
-  const transactions = (txRes.data ?? []) as TransactionRow[];
-  const transactionItems = await fetchTransactionItemsByTxIds(
-    supabase,
-    store.id,
-    transactions.map((t) => t.id)
-  );
+  const rawTransactions = (txRes.data ?? []) as TransactionWithItems[];
+  const transactions: TransactionRow[] = [];
+  const transactionItems: TransactionItemRow[] = [];
+
+  for (const row of rawTransactions) {
+    const { transaction_items, ...tx } = row;
+    transactions.push(tx);
+    if (transaction_items && transaction_items.length > 0) {
+      transactionItems.push(...transaction_items);
+    }
+  }
 
   return (
     <DashboardClient
