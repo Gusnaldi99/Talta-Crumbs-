@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #FCF9E8;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #F5F1DF;
+  --ink-primary: #1F1B18;
+  --ink-muted: #57504A;
+  --border-subtle: #D6CFC2;
+
+  --accent-lilac: #E3B8FF;
+  --accent-berry: #7E22CE;
+
+  --status-mint: #5CE08B;
+  --status-coral: #FF8585;
+  --status-peach: #FDBA74;
+
+  --badge-green-bg: #DCFCE7;
+  --badge-green-text: #166534;
+  --badge-red-bg: #FEE2E2;
+  --badge-red-text: #991B1B;
+  --badge-amber-bg: #FEF3C7;
+  --badge-amber-text: #92400E;
+
+  --receipt-pink: #F4A6C1;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-muted: var(--bg-muted);
+  --color-ink: var(--ink-primary);
+  --color-ink-muted: var(--ink-muted);
+  --color-lilac: var(--accent-lilac);
+  --color-berry: var(--accent-berry);
+  --color-mint: var(--status-mint);
+  --color-coral: var(--status-coral);
+  --color-peach: var(--status-peach);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-ibm-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overflow-x: hidden;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-berry);
+    outline-offset: 2px;
+  }
+}
+
+.tactile-card {
+  background-color: var(--bg-surface);
+  border: 2px solid var(--ink-primary);
+  border-radius: 18px;
+}
+
+.tactile-card-raised {
+  background-color: var(--bg-surface);
+  border: 2px solid var(--ink-primary);
+  border-radius: 18px;
+  box-shadow: 3px 3px 0px var(--ink-primary);
+}
+
+.tactile-btn {
+  border: 2px solid var(--ink-primary);
+  border-radius: 12px;
+  box-shadow: 3px 3px 0px var(--ink-primary);
+  transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px var(--ink-primary);
+}
+
+.tactile-btn:disabled {
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.tactile-input {
+  background-color: var(--bg-surface);
+  border: 1.5px solid var(--ink-primary);
+  border-radius: 12px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tactile-btn {
+    transition: none;
+  }
+  .tactile-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

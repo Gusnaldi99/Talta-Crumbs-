@@ -1,0 +1,290 @@
+-- 0002_public_open_po.sql
+-- Adds customer address, public Open PO toggle, and secure SECURITY DEFINER RPCs
+-- so customers can submit Pre-Orders via shareable link without logging in.
+
+alter table public.stores
+  add column if not exists public_po_enabled boolean not null default true;
+
+alter table public.customers
+  add column if not exists address text;
+
+alter table public.transactions
+  add column if not exists delivery_address_snapshot text;
+
+-- Public catalog lookup: exposes ONLY store display name, open/closed status, and active product menu.
+create or replace function public.get_public_po_catalog(p_store_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_store record;
+  v_products jsonb;
+begin
+  select id, name, subtitle, public_po_enabled
+  into v_store
+  from public.stores
+  where id = p_store_id;
+
+  if not found then
+    return null;
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', p.id,
+        'name', p.name,
+        'image_url', p.image_url,
+        'selling_price', p.selling_price
+      )
+      order by p.name
+    ),
+    '[]'::jsonb
+  )
+  into v_products
+  from public.products p
+  where p.store_id = p_store_id
+    and p.is_active = true;
+
+  return jsonb_build_object(
+    'store', jsonb_build_object(
+      'id', v_store.id,
+      'name', v_store.name,
+      'subtitle', v_store.subtitle,
+      'public_po_enabled', v_store.public_po_enabled
+    ),
+    'products', v_products
+  );
+end;
+$$;
+
+-- Public Pre-Order submission: server-authoritative totals, HPP snapshot, and dynamic packaging snapshot.
+create or replace function public.submit_public_preorder(
+  p_store_id uuid,
+  p_customer_name text,
+  p_customer_phone text,
+  p_address text,
+  p_items jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_store record;
+  v_clean_name text;
+  v_normalized_name text;
+  v_clean_phone text;
+  v_clean_address text;
+  v_customer_id uuid;
+  v_item jsonb;
+  v_prod record;
+  v_qty integer;
+  v_unit_hpp bigint;
+  v_total_amount bigint := 0;
+  v_total_hpp bigint := 0;
+  v_total_qty integer := 0;
+  v_total_packaging bigint := 0;
+  v_packaging_snapshot jsonb := '[]'::jsonb;
+  v_rule record;
+  v_rule_qty integer;
+  v_rule_unit_cost bigint;
+  v_rule_sub bigint;
+  v_invoice_code text;
+  v_tx_id uuid;
+  v_items_out jsonb := '[]'::jsonb;
+begin
+  select id, name, public_po_enabled
+  into v_store
+  from public.stores
+  where id = p_store_id;
+
+  if not found then
+    raise exception 'Toko tidak ditemukan.';
+  end if;
+
+  if not v_store.public_po_enabled then
+    raise exception 'Open PO sedang ditutup sementara.';
+  end if;
+
+  v_clean_name := trim(coalesce(p_customer_name, ''));
+  v_clean_phone := trim(coalesce(p_customer_phone, ''));
+  v_clean_address := nullif(trim(coalesce(p_address, '')), '');
+
+  if v_clean_name = '' then
+    raise exception 'Nama pemesan wajib diisi.';
+  end if;
+  if v_clean_phone = '' then
+    raise exception 'Nomor telepon / WhatsApp wajib diisi.';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Pilih minimal 1 varian cookies.';
+  end if;
+
+  -- Upsert customer for repeat orders
+  v_normalized_name := lower(regexp_replace(v_clean_name, '\s+', ' ', 'g'));
+  insert into public.customers (store_id, name, normalized_name, phone, address, last_order_at)
+  values (p_store_id, v_clean_name, v_normalized_name, v_clean_phone, v_clean_address, now())
+  on conflict (store_id, normalized_name)
+  do update set
+    name = excluded.name,
+    phone = excluded.phone,
+    address = coalesce(excluded.address, public.customers.address),
+    last_order_at = now()
+  returning id into v_customer_id;
+
+  -- First pass: validate products and accumulate totals
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    v_qty := coalesce((v_item->>'qty')::integer, 0);
+    if v_qty <= 0 then
+      continue;
+    end if;
+
+    select p.id, p.name, p.selling_price, p.yield_per_batch
+    into v_prod
+    from public.products p
+    where p.id = (v_item->>'product_id')::uuid
+      and p.store_id = p_store_id
+      and p.is_active = true;
+
+    if not found then
+      raise exception 'Salah satu varian cookies tidak tersedia.';
+    end if;
+
+    select coalesce(
+      round(
+        sum((i.purchase_price::numeric / nullif(i.conversion_rate, 0)) * ri.quantity_used)
+        / nullif(v_prod.yield_per_batch, 0)
+      )::bigint,
+      0
+    )
+    into v_unit_hpp
+    from public.recipe_items ri
+    join public.ingredients i on i.id = ri.ingredient_id
+    where ri.product_id = v_prod.id
+      and ri.store_id = p_store_id;
+
+    v_total_amount := v_total_amount + (v_prod.selling_price * v_qty);
+    v_total_hpp := v_total_hpp + (v_unit_hpp * v_qty);
+    v_total_qty := v_total_qty + v_qty;
+
+    v_items_out := v_items_out || jsonb_build_object(
+      'product_id', v_prod.id,
+      'product_name', v_prod.name,
+      'qty', v_qty,
+      'unit_price', v_prod.selling_price,
+      'unit_hpp', v_unit_hpp,
+      'subtotal', v_prod.selling_price * v_qty
+    );
+  end loop;
+
+  if v_total_qty <= 0 then
+    raise exception 'Pilih minimal 1 varian cookies.';
+  end if;
+
+  -- Dynamic packaging rules calculation
+  for v_rule in
+    select r.rule_type, r.min_qty, r.max_qty, r.qty_used, pi.id as item_id, pi.name, pi.pack_price, pi.units_per_pack
+    from public.packaging_rules r
+    join public.packaging_items pi on pi.id = r.packaging_item_id
+    where r.store_id = p_store_id
+      and r.is_active = true
+      and pi.is_active = true
+  loop
+    v_rule_qty := 0;
+    if v_rule.rule_type = 'PER_PCS' then
+      v_rule_qty := v_total_qty * v_rule.qty_used;
+    elsif v_rule.rule_type = 'PER_ORDER' then
+      v_rule_qty := v_rule.qty_used;
+    elsif v_rule.rule_type = 'QTY_RANGE' then
+      if v_total_qty >= v_rule.min_qty and (v_rule.max_qty is null or v_total_qty <= v_rule.max_qty) then
+        v_rule_qty := v_rule.qty_used;
+      end if;
+    end if;
+
+    if v_rule_qty > 0 then
+      v_rule_unit_cost := coalesce(round(v_rule.pack_price::numeric / nullif(v_rule.units_per_pack, 0))::bigint, 0);
+      v_rule_sub := v_rule_qty * v_rule_unit_cost;
+      v_total_packaging := v_total_packaging + v_rule_sub;
+      v_packaging_snapshot := v_packaging_snapshot || jsonb_build_object(
+        'packagingItemId', v_rule.item_id,
+        'name', v_rule.name,
+        'qty', v_rule_qty,
+        'unitCost', v_rule_unit_cost,
+        'subtotal', v_rule_sub
+      );
+    end if;
+  end loop;
+
+  v_invoice_code := 'PO-' || to_char(now(), 'YYMMDD') || '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 4));
+
+  insert into public.transactions (
+    store_id,
+    customer_id,
+    customer_name_snapshot,
+    delivery_address_snapshot,
+    invoice_code,
+    order_type,
+    production_status,
+    payment_method,
+    payment_status,
+    total_amount,
+    total_hpp,
+    total_packaging_cost,
+    packaging_snapshot
+  )
+  values (
+    p_store_id,
+    v_customer_id,
+    v_clean_name,
+    v_clean_address,
+    v_invoice_code,
+    'PREORDER',
+    'WAITING',
+    'UNPAID',
+    'UNPAID',
+    v_total_amount,
+    v_total_hpp,
+    v_total_packaging,
+    v_packaging_snapshot
+  )
+  returning id into v_tx_id;
+
+  insert into public.transaction_items (
+    store_id,
+    transaction_id,
+    product_id,
+    product_name_snapshot,
+    qty,
+    unit_hpp_snapshot,
+    unit_price_snapshot
+  )
+  select
+    p_store_id,
+    v_tx_id,
+    (elem->>'product_id')::uuid,
+    elem->>'product_name',
+    (elem->>'qty')::integer,
+    (elem->>'unit_hpp')::bigint,
+    (elem->>'unit_price')::bigint
+  from jsonb_array_elements(v_items_out) as elem;
+
+  return jsonb_build_object(
+    'invoice_code', v_invoice_code,
+    'store_name', v_store.name,
+    'customer_name', v_clean_name,
+    'customer_phone', v_clean_phone,
+    'address', v_clean_address,
+    'total_amount', v_total_amount,
+    'items', v_items_out
+  );
+end;
+$$;
+
+grant execute on function public.get_public_po_catalog(uuid) to anon, authenticated;
+grant execute on function public.submit_public_preorder(uuid, text, text, text, jsonb) to anon, authenticated;
