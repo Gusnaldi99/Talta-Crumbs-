@@ -170,6 +170,28 @@ export async function togglePublicPoAction(enabled: boolean) {
   return { success: true };
 }
 
+export async function updatePublicPoCategoriesAction(categories: string[]) {
+  const cleaned = Array.from(
+    new Set(categories.map((c) => c.trim()).filter((c) => c.length > 0 && c.length <= 50))
+  );
+
+  const { store } = await getAuthAndStore();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("stores")
+    .update({
+      public_po_categories: cleaned,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", store.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/po");
+  revalidatePath(`/open-po/${store.id}`);
+  return { success: true, categories: cleaned };
+}
+
 export async function signOutAction() {
   if (isSupabaseConfigured()) {
     const supabase = await createClient();

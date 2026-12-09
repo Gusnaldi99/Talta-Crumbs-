@@ -41,6 +41,7 @@ export function KasirClient({
   packagingRules,
 }: Props) {
   const [isPending, startTransition] = useTransition();
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [cart, setCart] = useState<Record<string, number>>({});
   const [customerName, setCustomerName] = useState("");
   const [cashInput, setCashInput] = useState("");
@@ -119,7 +120,7 @@ export function KasirClient({
 
   function handleCheckoutClick() {
     if (cartEntries.length === 0) {
-      setError("Pilih minimal 1 cookies dulu.");
+      setError("Pilih minimal 1 produk dulu.");
       return;
     }
     if (payMethod === "QRIS") {
@@ -133,12 +134,20 @@ export function KasirClient({
     submitOrder("CASH");
   }
 
+  const categories = Array.from(
+    new Set(products.map((p) => p.category || "Cookies"))
+  );
+  const visibleProducts =
+    categoryFilter === "ALL"
+      ? products
+      : products.filter((p) => (p.category || "Cookies") === categoryFilter);
+
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-extrabold text-ink">Kasir ({store.name})</h1>
         <p className="text-sm text-ink-muted">
-          Tap cookies untuk tambah ke keranjang. Packing otomatis dihitung sesuai jumlah pcs.
+          Tap produk untuk tambah ke keranjang. Packing otomatis dihitung sesuai jumlah pcs.
         </p>
       </div>
 
@@ -153,17 +162,45 @@ export function KasirClient({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Product Grid */}
-        <section className="lg:col-span-7">
+        <section className="lg:col-span-7 space-y-3">
+          {categories.length > 1 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter("ALL")}
+                className={cn(
+                  "min-h-9 px-3 rounded-full border-2 border-ink text-xs font-extrabold",
+                  categoryFilter === "ALL" ? "bg-ink text-white" : "bg-surface text-ink-muted"
+                )}
+              >
+                Semua
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={cn(
+                    "min-h-9 px-3 rounded-full border-2 border-ink text-xs font-extrabold",
+                    categoryFilter === cat ? "bg-lilac text-ink" : "bg-surface text-ink-muted"
+                  )}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
+
           {products.length === 0 ? (
             <div className="tactile-card p-8 text-center space-y-2">
-              <p className="font-bold text-ink">Belum ada produk cookies.</p>
+              <p className="font-bold text-ink">Belum ada produk.</p>
               <p className="text-sm text-ink-muted">
-                Tambahkan menu cookies di halaman <strong>Resep</strong> terlebih dahulu.
+                Tambahkan produk di halaman <strong>Resep</strong> terlebih dahulu.
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {products.map((product) => {
+              {visibleProducts.map((product) => {
                 const qtyInCart = cart[product.id] ?? 0;
                 return (
                   <button

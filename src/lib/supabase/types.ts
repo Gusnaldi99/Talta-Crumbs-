@@ -9,6 +9,7 @@ export interface StoreRow {
   qris_static_image_url: string | null;
   receipt_footer: string;
   public_po_enabled: boolean;
+  public_po_categories: string[];
   created_at: string;
   updated_at: string;
 }
@@ -72,6 +73,7 @@ export interface ProductRow {
   id: string;
   store_id: string;
   name: string;
+  category: string;
   image_url: string | null;
   yield_per_batch: number;
   target_margin_pct: number;

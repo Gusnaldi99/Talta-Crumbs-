@@ -329,7 +329,7 @@ export function DashboardClient({
           </div>
 
           <div>
-            <h2 className="font-extrabold text-sm text-ink mb-2">Cookies Terlaris</h2>
+            <h2 className="font-extrabold text-sm text-ink mb-2">Produk Terlaris</h2>
             {topProducts.length === 0 ? (
               <p className="text-xs text-ink-muted">Belum ada data penjualan.</p>
             ) : (

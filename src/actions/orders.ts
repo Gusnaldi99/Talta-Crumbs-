@@ -38,7 +38,7 @@ const createOrderSchema = z.object({
         qty: z.coerce.number().int().positive(),
       })
     )
-    .min(1, "Pilih minimal 1 menu cookies."),
+    .min(1, "Pilih minimal 1 produk."),
 });
 
 const updatePreOrderSchema = z.object({
@@ -54,7 +54,7 @@ const updatePreOrderSchema = z.object({
         qty: z.coerce.number().int().positive(),
       })
     )
-    .min(1, "Pilih minimal 1 varian cookies."),
+    .min(1, "Pilih minimal 1 varian produk."),
 });
 
 function generateInvoiceCode(orderType: "POS" | "PREORDER"): string {
@@ -422,6 +422,33 @@ export async function updateProductionStatusAction(
   revalidatePath("/po");
   revalidatePath("/");
   return { success: true };
+}
+
+export async function bulkUpdateProductionStatusAction(
+  transactionIds: string[],
+  status: "WAITING" | "BAKING" | "READY" | "COMPLETED"
+) {
+  const cleanIds = Array.from(new Set(transactionIds.filter(Boolean)));
+  if (cleanIds.length === 0) {
+    return { error: "Tidak ada pesanan PO yang dipilih." };
+  }
+
+  const { store } = await getAuthAndStore();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("transactions")
+    .update({ production_status: status })
+    .in("id", cleanIds)
+    .eq("store_id", store.id)
+    .eq("order_type", "PREORDER")
+    .neq("payment_status", "VOIDED");
+
+  if (error) return { error: error.message };
+
+  revalidatePath("/po");
+  revalidatePath("/");
+  return { success: true, count: cleanIds.length };
 }
 
 export async function voidOrderAction(transactionId: string, reason: string) {

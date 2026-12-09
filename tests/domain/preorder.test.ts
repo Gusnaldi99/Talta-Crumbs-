@@ -61,6 +61,7 @@ describe("Pre-Order Summaries & WhatsApp Template", () => {
       items: [{ name: "S'mores classic", qty: 1, subtotal: 6000 }],
       totalAmount: 6000,
       paymentStatusLabel: "Belum Bayar",
+      trackingUrl: "https://taltacrumbs.vercel.app/lacak/PO-260904-001",
     });
 
     expect(msg).toContain("Halo mama!");
@@ -68,6 +69,7 @@ describe("Pre-Order Summaries & WhatsApp Template", () => {
     expect(msg).toContain("PO-260904-001");
     expect(msg).toContain("1x S'mores classic (Rp 6.000)");
     expect(msg).toContain("Total Biaya: Rp 6.000");
+    expect(msg).toContain("https://taltacrumbs.vercel.app/lacak/PO-260904-001");
     expect(msg).not.toMatch(/\bkak(ak)?\b/i);
   });
 });

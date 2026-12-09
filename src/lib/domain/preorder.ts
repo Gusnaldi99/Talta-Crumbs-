@@ -43,6 +43,7 @@ export interface PreOrderWhatsAppInput {
   }>;
   totalAmount: number;
   paymentStatusLabel: string;
+  trackingUrl?: string;
 }
 
 export function summarizePoByVariant(orders: PoVariantOrder[]): VariantSummary[] {
@@ -114,7 +115,7 @@ export function buildPreOrderWhatsAppMessage(input: PreOrderWhatsAppInput): stri
     .map((i) => `  • ${i.qty}x ${i.name} (${formatRupiah(i.subtotal)})`)
     .join("\n");
 
-  return [
+  const lines = [
     `Halo ${cleanName}! 👋`,
     `Terima kasih sudah memesan di ${input.storeName.toUpperCase()} 🍪✨`,
     "",
@@ -122,12 +123,21 @@ export function buildPreOrderWhatsAppMessage(input: PreOrderWhatsAppInput): stri
     `📋 No. Pesanan: ${input.invoiceCode}`,
     `📅 Jadwal Pengambilan: ${input.pickupLabel}`,
     "",
-    "🍪 Menu Dipesan:",
+    "🍽️ Menu Dipesan:",
     itemLines,
     "",
     `💰 Total Biaya: ${formatRupiah(input.totalAmount)}`,
     `💳 Status: ${input.paymentStatusLabel}`,
+  ];
+
+  if (input.trackingUrl) {
+    lines.push(`🔎 Cek Progres PO: ${input.trackingUrl}`);
+  }
+
+  lines.push(
     "",
-    "Pesanan kamu sedang kami jadwalkan untuk diproduksi agar selalu fresh saat dinikmati. Terima kasih banyak! ❤️",
-  ].join("\n");
+    "Pesanan kamu sedang kami jadwalkan untuk diproduksi agar selalu fresh saat dinikmati. Terima kasih banyak! ❤️"
+  );
+
+  return lines.join("\n");
 }

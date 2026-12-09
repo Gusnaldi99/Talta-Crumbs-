@@ -20,6 +20,8 @@ Panduan setup lokal hingga deploy produksi **Talta Crumbs Web** menggunakan **Su
    - `supabase/migrations/0001_initial_schema.sql` (tabel, index, `is_my_store()`, RLS, bucket storage)
    - `supabase/migrations/0002_public_open_po.sql` (kolom alamat, toggle Open PO, RPC katalog & submit Open PO)
    - `supabase/migrations/0003_production_hardening.sql` (batas validasi Open PO, proteksi kontak pelanggan, zona waktu WIB, dan RPC atomik order/resep)
+   - `supabase/migrations/0004_product_categories_and_segmental_po.sql` (kategori produk Cookies/Saltbread/Choux & filter Open PO segmental)
+   - `supabase/migrations/0005_public_po_tracking.sql` (RPC lacak progres PO publik `/lacak` dan `/lacak/[invoiceCode]`)
 3. Buka **Storage**:
    - Buat bucket bernama `talta-assets` (Private atau Public sesuai konfigurasi URL di `src/lib/supabase/storage.ts`, dengan policy upload/delete berbasis `{store_id}/`).
 4. Buka **Authentication -> Users**:

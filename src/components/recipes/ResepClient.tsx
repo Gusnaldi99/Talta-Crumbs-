@@ -27,6 +27,8 @@ interface Props {
   estimatedOppCost: number;
 }
 
+const CATEGORY_PRESETS = ["Cookies", "Saltbread", "Choux"];
+
 interface DraftRecipeRow {
   ingredient_id: string;
   quantity_used: string;
@@ -42,9 +44,11 @@ export function ResepClient({
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
 
   const [editId, setEditId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [category, setCategory] = useState("Cookies");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [yieldPerBatch, setYieldPerBatch] = useState("12");
   const [simMode, setSimMode] = useState<"margin_pct" | "profit_idr">("margin_pct");
@@ -73,6 +77,7 @@ export function ResepClient({
   function openNew() {
     setEditId(null);
     setName("");
+    setCategory(categoryFilter === "ALL" ? "Cookies" : categoryFilter);
     setImageUrl(null);
     setYieldPerBatch("12");
     setSimMode("margin_pct");
@@ -88,6 +93,7 @@ export function ResepClient({
   function openEdit(product: ProductRow) {
     setEditId(product.id);
     setName(product.name);
+    setCategory(product.category || "Cookies");
     setImageUrl(product.image_url);
     setYieldPerBatch(String(product.yield_per_batch));
     setSimMode("margin_pct");
@@ -167,6 +173,7 @@ export function ResepClient({
       const res = await saveProductAction({
         id: editId,
         name,
+        category: category.trim() || "Cookies",
         image_url: imageUrl,
         yield_per_batch: Number(yieldPerBatch || 1),
         target_margin_pct: Number(targetMarginPct || 40),
@@ -192,6 +199,17 @@ export function ResepClient({
     });
   }
 
+  const allCategories = Array.from(
+    new Set([
+      ...CATEGORY_PRESETS,
+      ...products.map((p) => p.category || "Cookies"),
+    ])
+  );
+  const filteredProducts =
+    categoryFilter === "ALL"
+      ? products
+      : products.filter((p) => (p.category || "Cookies") === categoryFilter);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -208,9 +226,40 @@ export function ResepClient({
           className="min-h-11 px-4 tactile-btn bg-lilac text-ink font-extrabold text-sm flex items-center justify-center gap-2 shrink-0"
         >
           <Plus className="w-4 h-4" aria-hidden={true} />
-          <span>Tambah Cookies</span>
+          <span>Tambah Produk</span>
         </button>
       </div>
+
+      {products.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("ALL")}
+            className={cn(
+              "min-h-10 px-3.5 rounded-full border-2 border-ink text-xs font-extrabold",
+              categoryFilter === "ALL" ? "bg-ink text-white" : "bg-surface text-ink-muted"
+            )}
+          >
+            Semua ({products.length})
+          </button>
+          {allCategories.map((cat) => {
+            const count = products.filter((p) => (p.category || "Cookies") === cat).length;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={cn(
+                  "min-h-10 px-3.5 rounded-full border-2 border-ink text-xs font-extrabold",
+                  categoryFilter === cat ? "bg-lilac text-ink" : "bg-surface text-ink-muted"
+                )}
+              >
+                {cat} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {message && (
         <div
@@ -226,16 +275,20 @@ export function ResepClient({
         </div>
       )}
 
-      {products.length === 0 ? (
+      {filteredProducts.length === 0 ? (
         <div className="tactile-card p-8 text-center space-y-2">
-          <p className="font-bold text-ink">Belum ada menu cookies.</p>
+          <p className="font-bold text-ink">
+            {products.length === 0
+              ? "Belum ada produk."
+              : `Belum ada produk di kategori ${categoryFilter}.`}
+          </p>
           <p className="text-sm text-ink-muted">
-            Tambahkan varian cookies pertamamu beserta komposisi bahan per batch untuk melihat HPP dan saran harga jual.
+            Tambahkan varian produk beserta komposisi bahan per batch untuk melihat HPP dan saran harga jual.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {products.map((product) => {
+          {filteredProducts.map((product) => {
             const hpp = getProductHpp(product.id, product.yield_per_batch);
             const health = evaluateMarginHealth(hpp.unitHpp, product.selling_price);
             const badgeClass =
@@ -271,6 +324,9 @@ export function ResepClient({
                       1 batch = {product.yield_per_batch} pcs (modal batch {formatRupiah(hpp.batchCost)})
                     </p>
                     <div className="mt-2 flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold border border-ink bg-lilac/40 text-ink">
+                        {product.category || "Cookies"}
+                      </span>
                       <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-bold border border-ink", badgeClass)}>
                         {health.label} ({health.marginPct}%)
                       </span>
@@ -340,7 +396,7 @@ export function ResepClient({
           >
             <div className="bg-surface px-5 py-4 border-b-2 border-ink flex items-center justify-between gap-2">
               <h2 className="text-lg font-extrabold text-ink">
-                {editId ? "Edit Resep & Harga" : "Tambah Cookies Baru"}
+                {editId ? "Edit Resep & Harga" : "Tambah Produk Baru"}
               </h2>
               <button
                 type="button"
@@ -357,14 +413,14 @@ export function ResepClient({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="prod-name" className="block text-xs font-bold mb-1">
-                      Nama Produk Cookies
+                      Nama Produk
                     </label>
                     <input
                       id="prod-name"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Contoh: Classic cookies"
+                      placeholder="Contoh: Original Saltbread / Choux Vanilla"
                       className="w-full h-11 px-3 tactile-input text-sm font-semibold"
                     />
                   </div>
@@ -382,6 +438,35 @@ export function ResepClient({
                       className="w-full h-11 px-3 tactile-input text-sm font-bold tabular-nums"
                     />
                   </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="prod-category" className="block text-xs font-bold">
+                    Kategori Produk
+                  </label>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {allCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setCategory(cat)}
+                        className={cn(
+                          "min-h-9 px-3 rounded-full border-2 border-ink text-xs font-extrabold",
+                          category === cat ? "bg-lilac text-ink" : "bg-canvas text-ink-muted"
+                        )}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    id="prod-category"
+                    required
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="Atau ketik kategori lain (mis. Cookies, Saltbread, Choux)"
+                    className="w-full h-10 px-3 tactile-input text-sm font-semibold"
+                  />
                 </div>
 
                 <div className="flex items-center gap-3">

@@ -40,7 +40,8 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
   const isAuthPage = pathname.startsWith("/login");
-  const isPublicPage = pathname.startsWith("/open-po");
+  const isPublicPage =
+    pathname.startsWith("/open-po") || pathname.startsWith("/lacak");
 
   if (!user && !isAuthPage && !isPublicPage) {
     const loginUrl = request.nextUrl.clone();

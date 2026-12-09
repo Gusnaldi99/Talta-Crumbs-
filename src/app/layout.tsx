@@ -17,7 +17,7 @@ const ibmMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Talta Crumbs | Kasir, Pre-Order & HPP Cookies",
+  title: "Talta Crumbs | Kasir, Pre-Order & HPP Bakery",
   description:
     "Aplikasi kasir, manajemen Pre-Order, dan kalkulator HPP serta packing otomatis untuk Talta Crumbs Bakery.",
 };

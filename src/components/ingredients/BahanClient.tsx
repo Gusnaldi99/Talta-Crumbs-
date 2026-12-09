@@ -591,12 +591,12 @@ export function BahanClient({
                 const itemName = packNameById.get(rule.packaging_item_id) ?? "Item Packing";
                 const desc =
                   rule.rule_type === "PER_PCS"
-                    ? `${rule.qty_used} pcs untuk setiap 1 cookies`
+                    ? `${rule.qty_used} pcs untuk setiap 1 pcs produk`
                     : rule.rule_type === "PER_ORDER"
                       ? `${rule.qty_used} pcs untuk setiap pesanan`
                       : rule.max_qty
-                        ? `${rule.qty_used} pcs jika total pesanan ${rule.min_qty} sampai ${rule.max_qty} cookies`
-                        : `${rule.qty_used} pcs jika total pesanan ${rule.min_qty} cookies ke atas`;
+                        ? `${rule.qty_used} pcs jika total pesanan ${rule.min_qty} sampai ${rule.max_qty} pcs`
+                        : `${rule.qty_used} pcs jika total pesanan ${rule.min_qty} pcs ke atas`;
 
                 return (
                   <div

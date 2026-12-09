@@ -39,13 +39,14 @@ import {
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
 import {
+  bulkUpdateProductionStatusAction,
   createOrderAction,
   deletePreOrderAction,
   markOrderPaidAction,
   updatePreOrderAction,
   updateProductionStatusAction,
 } from "@/actions/orders";
-import { togglePublicPoAction } from "@/actions/store";
+import { togglePublicPoAction, updatePublicPoCategoriesAction } from "@/actions/store";
 import { QrisModal } from "@/components/pos/QrisModal";
 import { ReceiptModal } from "@/components/pos/ReceiptCard";
 import { formatDateTimeId, formatNumberId, formatRupiah } from "@/lib/format";
@@ -91,7 +92,19 @@ export function PoClient({
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [publicPoOpen, setPublicPoOpen] = useState(store.public_po_enabled ?? true);
+  const [publicPoCategories, setPublicPoCategories] = useState<string[]>(
+    store.public_po_categories ?? []
+  );
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const availableCategories = Array.from(
+    new Set([
+      "Cookies",
+      "Saltbread",
+      "Choux",
+      ...products.map((p) => p.category || "Cookies"),
+    ])
+  );
 
   // Create / Edit PO form state
   const [poCustomer, setPoCustomer] = useState("");
@@ -186,6 +199,19 @@ export function PoClient({
     }
   }
 
+  async function handleCopyTrackLink() {
+    const url = `${window.location.origin}/lacak`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage({
+        type: "ok",
+        text: "Link cek progres (/lacak) berhasil disalin! Bisa dipasang di IG Story atau WA Status.",
+      });
+    } catch {
+      prompt("Salin link lacak PO untuk pelanggan:", url);
+    }
+  }
+
   function handleTogglePublicPo() {
     const next = !publicPoOpen;
     setPublicPoOpen(next);
@@ -201,6 +227,34 @@ export function PoClient({
         text: next ? "Link Open PO pelanggan dibuka." : "Link Open PO pelanggan ditutup sementara.",
       });
     });
+  }
+
+  function savePoCategories(nextCategories: string[]) {
+    const prev = publicPoCategories;
+    setPublicPoCategories(nextCategories);
+    startTransition(async () => {
+      const res = await updatePublicPoCategoriesAction(nextCategories);
+      if (res.error) {
+        setPublicPoCategories(prev);
+        setMessage({ type: "err", text: res.error });
+        return;
+      }
+      setMessage({
+        type: "ok",
+        text:
+          nextCategories.length === 0
+            ? "Open PO kini menampilkan semua kategori produk."
+            : `Open PO diatur khusus untuk: ${nextCategories.join(", ")}.`,
+      });
+    });
+  }
+
+  function handleTogglePoCategory(cat: string) {
+    const exists = publicPoCategories.includes(cat);
+    const next = exists
+      ? publicPoCategories.filter((c) => c !== cat)
+      : [...publicPoCategories, cat];
+    savePoCategories(next);
   }
 
   function openCreateModal() {
@@ -246,7 +300,7 @@ export function PoClient({
     e.preventDefault();
     const entries = Object.entries(poCart).filter(([, q]) => q > 0);
     if (entries.length === 0) {
-      setMessage({ type: "err", text: "Pilih minimal 1 varian cookies untuk PO." });
+      setMessage({ type: "err", text: "Pilih minimal 1 varian produk untuk PO." });
       return;
     }
 
@@ -323,6 +377,40 @@ export function PoClient({
     });
   }
 
+  function handleBulkNextStatus() {
+    if (statusTab !== "WAITING" && statusTab !== "BAKING" && statusTab !== "READY") return;
+    if (filteredOrders.length === 0) return;
+
+    const nextMap = {
+      WAITING: { next: "BAKING" as const, label: "Sedang Dibuat" },
+      BAKING: { next: "READY" as const, label: "Siap Diambil / Diantar" },
+      READY: { next: "COMPLETED" as const, label: "Selesai" },
+    };
+    const target = nextMap[statusTab];
+    if (
+      !confirm(
+        `Ubah status ${filteredOrders.length} pesanan PO yang tampil ke "${target.label}" sekaligus?`
+      )
+    ) {
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await bulkUpdateProductionStatusAction(
+        filteredOrders.map((o) => o.id),
+        target.next
+      );
+      if (res.error) {
+        setMessage({ type: "err", text: res.error });
+        return;
+      }
+      setMessage({
+        type: "ok",
+        text: `${res.count} pesanan PO dipindahkan ke "${target.label}". Halaman lacak pelanggan otomatis terupdate.`,
+      });
+    });
+  }
+
   function handleMarkPaid(order: TransactionRow, method: "CASH" | "QRIS") {
     startTransition(async () => {
       const res = await markOrderPaidAction(order.id, method);
@@ -349,6 +437,7 @@ export function PoClient({
       })),
       totalAmount: order.total_amount,
       paymentStatusLabel: order.payment_status === "PAID" ? "Lunas" : "Belum Bayar",
+      trackingUrl: `${window.location.origin}/lacak/${encodeURIComponent(order.invoice_code)}`,
     });
 
     const customer = customers.find((c) => c.id === order.customer_id);
@@ -383,54 +472,104 @@ export function PoClient({
       </div>
 
       {/* Share Link Open PO Pelanggan */}
-      <section className="tactile-card p-4 bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-extrabold text-sm text-ink">
-              Link Form Open PO Pelanggan
-            </h2>
-            <span
-              className={cn(
-                "px-2.5 py-0.5 rounded-full border border-ink text-[11px] font-extrabold",
-                publicPoOpen
-                  ? "bg-[#DCFCE7] text-[#166534]"
-                  : "bg-[#FEE2E2] text-[#991B1B]"
-              )}
-            >
-              {publicPoOpen ? "Open PO Dibuka" : "Open PO Ditutup"}
-            </span>
+      <section className="tactile-card p-4 bg-surface space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-extrabold text-sm text-ink">
+                Link Form Open PO Pelanggan
+              </h2>
+              <span
+                className={cn(
+                  "px-2.5 py-0.5 rounded-full border border-ink text-[11px] font-extrabold",
+                  publicPoOpen
+                    ? "bg-[#DCFCE7] text-[#166534]"
+                    : "bg-[#FEE2E2] text-[#991B1B]"
+                )}
+              >
+                {publicPoOpen
+                  ? publicPoCategories.length > 0
+                    ? `Open PO Dibuka · ${publicPoCategories.join(", ")}`
+                    : "Open PO Dibuka · Semua"
+                  : "Open PO Ditutup"}
+              </span>
+            </div>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Pilih kategori yang sedang dibuka di bawah. Link pelanggan dan form Tambah PO akan otomatis mengikuti kategori yang aktif.
+            </p>
           </div>
-          <p className="text-xs text-ink-muted mt-0.5">
-            Pelanggan cukup isi Nama, No. Telp, Varian, &amp; Alamat (opsional) langsung dari link tanpa login.
-          </p>
+
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyPublicPoLink}
+              className="min-h-10 px-3.5 tactile-btn bg-lilac text-ink font-extrabold text-xs inline-flex items-center gap-1.5"
+            >
+              <Share2 className="w-3.5 h-3.5" aria-hidden={true} />
+              <span>Salin Link PO</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyTrackLink}
+              className="min-h-10 px-3 rounded-xl border-2 border-ink bg-mint text-ink font-bold text-xs inline-flex items-center gap-1.5"
+            >
+              <Share2 className="w-3.5 h-3.5" aria-hidden={true} />
+              <span>Link Lacak</span>
+            </button>
+            <Link
+              href={`/open-po/${store.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-10 px-3 rounded-xl border-2 border-ink bg-canvas text-ink font-bold text-xs inline-flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden={true} />
+              <span>Lihat Form</span>
+            </Link>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={handleTogglePublicPo}
+              className="min-h-10 px-3 rounded-xl border-2 border-ink bg-muted text-ink font-bold text-xs"
+            >
+              {publicPoOpen ? "Tutup PO" : "Buka PO"}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap shrink-0">
-          <button
-            type="button"
-            onClick={handleCopyPublicPoLink}
-            className="min-h-10 px-3.5 tactile-btn bg-lilac text-ink font-extrabold text-xs inline-flex items-center gap-1.5"
-          >
-            <Share2 className="w-3.5 h-3.5" aria-hidden={true} />
-            <span>Salin Link</span>
-          </button>
-          <Link
-            href={`/open-po/${store.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-h-10 px-3 rounded-xl border-2 border-ink bg-canvas text-ink font-bold text-xs inline-flex items-center gap-1.5"
-          >
-            <ExternalLink className="w-3.5 h-3.5" aria-hidden={true} />
-            <span>Lihat Form</span>
-          </Link>
+        <div className="pt-2.5 border-t border-ink/15 flex items-center gap-1.5 flex-wrap">
+          <span className="text-xs font-bold text-ink-muted mr-1">
+            Kategori Open PO:
+          </span>
           <button
             type="button"
             disabled={isPending}
-            onClick={handleTogglePublicPo}
-            className="min-h-10 px-3 rounded-xl border-2 border-ink bg-muted text-ink font-bold text-xs"
+            onClick={() => savePoCategories([])}
+            className={cn(
+              "min-h-9 px-3 rounded-full border-2 border-ink text-xs font-extrabold",
+              publicPoCategories.length === 0
+                ? "bg-ink text-white"
+                : "bg-canvas text-ink-muted"
+            )}
           >
-            {publicPoOpen ? "Tutup PO" : "Buka PO"}
+            Semua
           </button>
+          {availableCategories.map((cat) => {
+            const active = publicPoCategories.includes(cat);
+            return (
+              <button
+                key={cat}
+                type="button"
+                disabled={isPending}
+                onClick={() => handleTogglePoCategory(cat)}
+                className={cn(
+                  "min-h-9 px-3 rounded-full border-2 border-ink text-xs font-extrabold",
+                  active ? "bg-lilac text-ink" : "bg-canvas text-ink-muted"
+                )}
+              >
+                {cat}
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -493,14 +632,31 @@ export function PoClient({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowNeeds(true)}
-          className="min-h-11 px-4 rounded-xl border-2 border-white bg-lilac text-ink font-extrabold text-sm flex items-center gap-2"
-        >
-          <ClipboardList className="w-4 h-4" aria-hidden={true} />
-          <span>Bahan &amp; Packing</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {(statusTab === "WAITING" || statusTab === "BAKING" || statusTab === "READY") &&
+            filteredOrders.length > 0 && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleBulkNextStatus}
+                className="min-h-11 px-4 rounded-xl border-2 border-white bg-mint text-ink font-extrabold text-xs sm:text-sm"
+              >
+                {statusTab === "WAITING"
+                  ? `Buat Semua (${filteredOrders.length})`
+                  : statusTab === "BAKING"
+                    ? `Siapkan Semua (${filteredOrders.length})`
+                    : `Selesaikan Semua (${filteredOrders.length})`}
+              </button>
+            )}
+          <button
+            type="button"
+            onClick={() => setShowNeeds(true)}
+            className="min-h-11 px-4 rounded-xl border-2 border-white bg-lilac text-ink font-extrabold text-sm flex items-center gap-2"
+          >
+            <ClipboardList className="w-4 h-4" aria-hidden={true} />
+            <span>Bahan &amp; Packing</span>
+          </button>
+        </div>
       </section>
 
       {/* Total Pesanan per Varian */}
@@ -931,64 +1087,85 @@ export function PoClient({
                 />
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs font-bold">Pilih Varian Cookies</p>
-                {products.length === 0 ? (
-                  <p className="text-xs text-[#991B1B] font-semibold">
-                    Tambahkan menu cookies dulu di halaman Resep.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {products.map((p) => {
-                      const q = poCart[p.id] ?? 0;
-                      return (
-                        <div
-                          key={p.id}
-                          className="tactile-card p-3 flex items-center justify-between gap-2"
-                        >
-                          <div>
-                            <p className="font-bold text-sm text-ink">{p.name}</p>
-                            <p className="text-xs text-ink-muted tabular-nums">
-                              {formatRupiah(p.selling_price)}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              aria-label={`Kurangi ${p.name}`}
-                              onClick={() =>
-                                setPoCart((prev) => ({
-                                  ...prev,
-                                  [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
-                                }))
-                              }
-                              className="w-10 h-10 rounded-xl border-2 border-ink bg-canvas flex items-center justify-center"
-                            >
-                              <Minus className="w-4 h-4" aria-hidden={true} />
-                            </button>
-                            <span className="w-7 text-center font-extrabold text-sm tabular-nums">
-                              {q}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Tambah ${p.name}`}
-                              onClick={() =>
-                                setPoCart((prev) => ({
-                                  ...prev,
-                                  [p.id]: (prev[p.id] ?? 0) + 1,
-                                }))
-                              }
-                              className="w-10 h-10 rounded-xl border-2 border-ink bg-lilac flex items-center justify-center"
-                            >
-                              <Plus className="w-4 h-4" aria-hidden={true} />
-                            </button>
-                          </div>
-                        </div>
+              {(() => {
+                const modalProducts =
+                  publicPoCategories.length === 0
+                    ? products
+                    : products.filter(
+                        (p) =>
+                          publicPoCategories.includes(p.category || "Cookies") ||
+                          (poCart[p.id] ?? 0) > 0
                       );
-                    })}
+
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold">
+                        {publicPoCategories.length > 0
+                          ? `Pilih Produk (Open PO: ${publicPoCategories.join(", ")})`
+                          : "Pilih Produk"}
+                      </p>
+                    </div>
+                    {modalProducts.length === 0 ? (
+                      <p className="text-xs text-[#991B1B] font-semibold">
+                        {publicPoCategories.length > 0
+                          ? `Belum ada produk di kategori ${publicPoCategories.join(", ")}. Tambahkan dulu di halaman Resep.`
+                          : "Tambahkan produk dulu di halaman Resep."}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {modalProducts.map((p) => {
+                          const q = poCart[p.id] ?? 0;
+                          return (
+                            <div
+                              key={p.id}
+                              className="tactile-card p-3 flex items-center justify-between gap-2"
+                            >
+                              <div>
+                                <p className="font-bold text-sm text-ink">{p.name}</p>
+                                <p className="text-xs text-ink-muted tabular-nums">
+                                  {formatRupiah(p.selling_price)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  aria-label={`Kurangi ${p.name}`}
+                                  onClick={() =>
+                                    setPoCart((prev) => ({
+                                      ...prev,
+                                      [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
+                                    }))
+                                  }
+                                  className="w-10 h-10 rounded-xl border-2 border-ink bg-canvas flex items-center justify-center"
+                                >
+                                  <Minus className="w-4 h-4" aria-hidden={true} />
+                                </button>
+                                <span className="w-7 text-center font-extrabold text-sm tabular-nums">
+                                  {q}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Tambah ${p.name}`}
+                                  onClick={() =>
+                                    setPoCart((prev) => ({
+                                      ...prev,
+                                      [p.id]: (prev[p.id] ?? 0) + 1,
+                                    }))
+                                  }
+                                  className="w-10 h-10 rounded-xl border-2 border-ink bg-lilac flex items-center justify-center"
+                                >
+                                  <Plus className="w-4 h-4" aria-hidden={true} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               {!editingOrderId && (
                 <div className="space-y-1.5">

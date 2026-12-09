@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Cookie, Minus, Plus } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, Cookie, ExternalLink, Minus, Plus, Share2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -11,11 +12,13 @@ interface PublicStore {
   name: string;
   subtitle: string;
   public_po_enabled: boolean;
+  public_po_categories?: string[];
 }
 
 interface PublicProduct {
   id: string;
   name: string;
+  category?: string;
   image_url: string | null;
   selling_price: number;
 }
@@ -49,6 +52,7 @@ export function PublicOpenPoClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<SubmittedResult | null>(null);
+  const [copiedTrack, setCopiedTrack] = useState(false);
 
   const selectedEntries = products
     .map((p) => ({ product: p, qty: cart[p.id] ?? 0 }))
@@ -85,7 +89,7 @@ export function PublicOpenPoClient({
       return;
     }
     if (selectedEntries.length === 0) {
-      setError("Pilih minimal 1 varian cookies yang mau dipesan.");
+      setError("Pilih minimal 1 varian produk yang mau dipesan.");
       return;
     }
 
@@ -188,31 +192,65 @@ export function PublicOpenPoClient({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSubmitted(null);
-              setCart({});
-            }}
-            className="w-full min-h-12 tactile-btn bg-lilac text-ink font-extrabold text-sm"
-          >
-            Buat Pesanan Lagi
-          </button>
+          <div className="space-y-2.5">
+            <Link
+              href={`/lacak/${encodeURIComponent(submitted.invoice_code)}`}
+              className="w-full min-h-12 tactile-btn bg-mint text-ink font-extrabold text-sm inline-flex items-center justify-center gap-2"
+            >
+              <ExternalLink className="w-4 h-4" aria-hidden={true} />
+              <span>Lacak Progres Pesanan</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const trackUrl = `${window.location.origin}/lacak/${encodeURIComponent(
+                  submitted.invoice_code
+                )}`;
+                try {
+                  await navigator.clipboard.writeText(trackUrl);
+                  setCopiedTrack(true);
+                } catch {
+                  prompt("Salin link lacak pesanan kamu:", trackUrl);
+                }
+              }}
+              className="w-full min-h-11 rounded-xl border-2 border-ink bg-canvas text-ink font-bold text-sm inline-flex items-center justify-center gap-2"
+            >
+              <Share2 className="w-4 h-4" aria-hidden={true} />
+              <span>{copiedTrack ? "Link Lacak Tersalin!" : "Salin Link Lacak"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSubmitted(null);
+                setCopiedTrack(false);
+                setCart({});
+              }}
+              className="w-full min-h-11 tactile-btn bg-lilac text-ink font-extrabold text-sm"
+            >
+              Buat Pesanan Lagi
+            </button>
+          </div>
         </section>
       </main>
     );
   }
+
+  const activeCategories = store.public_po_categories ?? [];
 
   return (
     <main className="min-h-screen bg-canvas py-6 px-4 pb-28">
       <div className="max-w-lg mx-auto space-y-5">
         <header className="tactile-card-raised bg-lilac p-5 text-center space-y-1">
           <p className="text-xs font-extrabold uppercase tracking-wide text-ink/80">
-            Form Open Pre-Order
+            {activeCategories.length > 0
+              ? `Form Open Pre-Order · ${activeCategories.join(" & ")}`
+              : "Form Open Pre-Order"}
           </p>
           <h1 className="text-2xl font-extrabold text-ink">{store.name}</h1>
           <p className="text-sm font-medium text-ink/85">
-            Isi data di bawah dan pilih varian cookies yang mau kamu pesan.
+            Isi data di bawah dan pilih varian produk yang mau kamu pesan.
           </p>
         </header>
 
@@ -286,10 +324,10 @@ export function PublicOpenPoClient({
             </div>
           </section>
 
-          {/* Step 2: Pilih Varian Cookies */}
+          {/* Step 2: Pilih Varian Produk */}
           <section className="tactile-card p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-extrabold text-ink">2. Pilih Varian Cookies *</h2>
+              <h2 className="text-base font-extrabold text-ink">2. Pilih Varian Produk *</h2>
               <span className="text-xs font-bold text-ink-muted tabular-nums">
                 {totalQty} pcs dipilih
               </span>
@@ -297,7 +335,7 @@ export function PublicOpenPoClient({
 
             {products.length === 0 ? (
               <p className="text-sm text-ink-muted py-4 text-center">
-                Belum ada menu cookies yang tersedia saat ini.
+                Belum ada produk yang tersedia untuk Open PO saat ini.
               </p>
             ) : (
               <div className="space-y-2.5">

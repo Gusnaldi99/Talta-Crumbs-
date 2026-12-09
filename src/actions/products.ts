@@ -13,6 +13,7 @@ const recipeItemInputSchema = z.object({
 const saveProductSchema = z.object({
   id: z.string().uuid().nullable().optional(),
   name: z.string().trim().min(1, "Nama produk wajib diisi").max(100),
+  category: z.string().trim().min(1, "Kategori produk wajib diisi").max(50).default("Cookies"),
   image_url: z.string().trim().nullable().optional(),
   yield_per_batch: z.coerce.number().int().positive("Hasil per batch harus > 0"),
   target_margin_pct: z.coerce.number().min(0).max(95).default(40),
@@ -33,6 +34,7 @@ export async function saveProductAction(input: z.input<typeof saveProductSchema>
     p_store_id: store.id,
     p_product_id: parsed.data.id ?? null,
     p_name: parsed.data.name,
+    p_category: parsed.data.category,
     p_image_url: parsed.data.image_url ?? null,
     p_yield_per_batch: parsed.data.yield_per_batch,
     p_target_margin_pct: parsed.data.target_margin_pct,

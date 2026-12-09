@@ -9,10 +9,12 @@ interface PublicCatalogResponse {
     name: string;
     subtitle: string;
     public_po_enabled: boolean;
+    public_po_categories?: string[];
   };
   products: Array<{
     id: string;
     name: string;
+    category?: string;
     image_url: string | null;
     selling_price: number;
   }>;

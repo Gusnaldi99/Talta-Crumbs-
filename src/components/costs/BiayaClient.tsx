@@ -79,7 +79,7 @@ export function BiayaClient({ costs }: { costs: OperationalCostRow[] }) {
         <div>
           <h1 className="text-2xl font-extrabold text-ink">Biaya Operasional</h1>
           <p className="text-sm text-ink-muted">
-            Catat listrik, gas, ongkir bahan, dan pengeluaran rutin di luar HPP cookies.
+            Catat listrik, gas, ongkir bahan, dan pengeluaran rutin di luar HPP produk.
           </p>
         </div>
 
