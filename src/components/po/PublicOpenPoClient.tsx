@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Cookie, ExternalLink, Minus, Plus, Share2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { formatRupiah } from "@/lib/format";
+import { PublicQrisCard } from "@/components/po/PublicQrisCard";
+import { formatDayDateTimeId, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface PublicStore {
@@ -13,6 +14,7 @@ interface PublicStore {
   subtitle: string;
   public_po_enabled: boolean;
   public_po_categories?: string[];
+  public_po_ready_at?: string | null;
 }
 
 interface PublicProduct {
@@ -29,7 +31,10 @@ interface SubmittedResult {
   customer_name: string;
   customer_phone: string;
   address: string | null;
+  pickup_at?: string | null;
   total_amount: number;
+  qris_static_payload?: string | null;
+  qris_static_image_url?: string | null;
   items: Array<{
     product_name: string;
     qty: number;
@@ -170,6 +175,11 @@ export function PublicOpenPoClient({
               {submitted.address && (
                 <p className="text-ink-muted">Alamat: {submitted.address}</p>
               )}
+              {submitted.pickup_at && (
+                <p className="font-bold text-ink">
+                  Jadwal Ready: {formatDayDateTimeId(submitted.pickup_at)} WIB
+                </p>
+              )}
             </div>
             <div className="pt-2 space-y-1.5" style={{ borderTop: "1.5px dashed #F4A6C1" }}>
               {submitted.items.map((i, idx) => (
@@ -191,6 +201,14 @@ export function PublicOpenPoClient({
               <span className="tabular-nums">{formatRupiah(submitted.total_amount)}</span>
             </div>
           </div>
+
+          <PublicQrisCard
+            storeName={submitted.store_name}
+            invoiceCode={submitted.invoice_code}
+            amount={submitted.total_amount}
+            qrisStaticPayload={submitted.qris_static_payload}
+            qrisStaticImageUrl={submitted.qris_static_image_url}
+          />
 
           <div className="space-y-2.5">
             <Link
@@ -242,13 +260,18 @@ export function PublicOpenPoClient({
   return (
     <main className="min-h-screen bg-canvas py-6 px-4 pb-28">
       <div className="max-w-lg mx-auto space-y-5">
-        <header className="tactile-card-raised bg-lilac p-5 text-center space-y-1">
+        <header className="tactile-card-raised bg-lilac p-5 text-center space-y-2">
           <p className="text-xs font-extrabold uppercase tracking-wide text-ink/80">
             {activeCategories.length > 0
               ? `Form Open Pre-Order · ${activeCategories.join(" & ")}`
               : "Form Open Pre-Order"}
           </p>
           <h1 className="text-2xl font-extrabold text-ink">{store.name}</h1>
+          {store.public_po_ready_at && (
+            <p className="inline-block px-3 py-1 rounded-full bg-surface border-2 border-ink text-xs font-extrabold text-ink">
+              Ready: {formatDayDateTimeId(store.public_po_ready_at)} WIB
+            </p>
+          )}
           <p className="text-sm font-medium text-ink/85">
             Isi data di bawah dan pilih varian produk yang mau kamu pesan.
           </p>

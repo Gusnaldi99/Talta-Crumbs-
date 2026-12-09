@@ -10,6 +10,7 @@ export interface StoreRow {
   receipt_footer: string;
   public_po_enabled: boolean;
   public_po_categories: string[];
+  public_po_ready_at: string | null;
   created_at: string;
   updated_at: string;
 }

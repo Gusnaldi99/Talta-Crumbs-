@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -9,10 +10,25 @@ import {
   XCircle,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
-import { formatDateTimeId, formatRupiah } from "@/lib/format";
+import { PublicQrisCard } from "@/components/po/PublicQrisCard";
+import { formatDateTimeId, formatDayDateTimeId, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ invoiceCode: string }>;
+}): Promise<Metadata> {
+  const { invoiceCode } = await params;
+  const code = decodeURIComponent(invoiceCode).trim().toUpperCase();
+  return {
+    title: `Progres & Pembayaran ${code} | Talta Crumbs`,
+    description:
+      "Cek progres produksi Pre-Order dan lakukan pembayaran QRIS pesanan kamu di Talta Crumbs.",
+  };
+}
 
 interface PublicPoStatus {
   invoice_code: string;
@@ -24,6 +40,8 @@ interface PublicPoStatus {
   pickup_at: string | null;
   total_amount: number;
   created_at: string;
+  qris_static_payload?: string | null;
+  qris_static_image_url?: string | null;
   items: Array<{
     product_name: string;
     qty: number;
@@ -157,13 +175,24 @@ export default async function PublicPoTrackingPage({
               <span className="font-bold text-ink">{formatDateTimeId(po.created_at)} WIB</span>
             </div>
             <div>
-              <span className="text-ink-muted">Jadwal Ambil: </span>
+              <span className="text-ink-muted">Jadwal Ready: </span>
               <span className="font-bold text-ink">
-                {po.pickup_at ? `${formatDateTimeId(po.pickup_at)} WIB` : "Menyusul info toko"}
+                {po.pickup_at ? `${formatDayDateTimeId(po.pickup_at)} WIB` : "Menyusul info toko"}
               </span>
             </div>
           </div>
         </section>
+
+        {/* QRIS Auto-Nominal untuk PO yang belum bayar */}
+        {!isCancelled && po.payment_status !== "PAID" && (
+          <PublicQrisCard
+            storeName={po.store_name}
+            invoiceCode={po.invoice_code}
+            amount={po.total_amount}
+            qrisStaticPayload={po.qris_static_payload}
+            qrisStaticImageUrl={po.qris_static_image_url}
+          />
+        )}
 
         {/* Timeline Progres */}
         <section className="tactile-card p-5 space-y-4">

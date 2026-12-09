@@ -69,7 +69,7 @@ describe("Pre-Order Summaries & WhatsApp Template", () => {
     expect(msg).toContain("PO-260904-001");
     expect(msg).toContain("1x S'mores classic (Rp 6.000)");
     expect(msg).toContain("Total Biaya: Rp 6.000");
-    expect(msg).toContain("https://taltacrumbs.vercel.app/lacak/PO-260904-001");
+    expect(msg).toContain("Bayar QRIS & Cek Progres: https://taltacrumbs.vercel.app/lacak/PO-260904-001");
     expect(msg).not.toMatch(/\bkak(ak)?\b/i);
   });
 });

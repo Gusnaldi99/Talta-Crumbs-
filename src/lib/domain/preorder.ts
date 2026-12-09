@@ -131,7 +131,12 @@ export function buildPreOrderWhatsAppMessage(input: PreOrderWhatsAppInput): stri
   ];
 
   if (input.trackingUrl) {
-    lines.push(`🔎 Cek Progres PO: ${input.trackingUrl}`);
+    const isUnpaid = input.paymentStatusLabel.toLowerCase().includes("belum");
+    lines.push(
+      isUnpaid
+        ? `💳 Bayar QRIS & Cek Progres: ${input.trackingUrl}`
+        : `🔎 Cek Progres PO: ${input.trackingUrl}`
+    );
   }
 
   lines.push(

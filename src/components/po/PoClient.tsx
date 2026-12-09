@@ -46,10 +46,19 @@ import {
   updatePreOrderAction,
   updateProductionStatusAction,
 } from "@/actions/orders";
-import { togglePublicPoAction, updatePublicPoCategoriesAction } from "@/actions/store";
+import {
+  togglePublicPoAction,
+  updatePublicPoCategoriesAction,
+  updatePublicPoReadyAtAction,
+} from "@/actions/store";
 import { QrisModal } from "@/components/pos/QrisModal";
 import { ReceiptModal } from "@/components/pos/ReceiptCard";
-import { formatDateTimeId, formatNumberId, formatRupiah } from "@/lib/format";
+import {
+  formatDateTimeId,
+  formatDayDateTimeId,
+  formatNumberId,
+  formatRupiah,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -94,6 +103,12 @@ export function PoClient({
   const [publicPoOpen, setPublicPoOpen] = useState(store.public_po_enabled ?? true);
   const [publicPoCategories, setPublicPoCategories] = useState<string[]>(
     store.public_po_categories ?? []
+  );
+  const [publicPoReadyAt, setPublicPoReadyAt] = useState<string | null>(
+    store.public_po_ready_at ?? null
+  );
+  const [readyAtInput, setReadyAtInput] = useState<string>(
+    toLocalDatetimeInput(store.public_po_ready_at ?? null)
   );
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -257,12 +272,31 @@ export function PoClient({
     savePoCategories(next);
   }
 
+  function handleSavePoReadyAt(isoOrNull: string | null) {
+    startTransition(async () => {
+      const res = await updatePublicPoReadyAtAction(isoOrNull);
+      if (res.error) {
+        setMessage({ type: "err", text: res.error });
+        return;
+      }
+      const saved = res.readyAt ?? null;
+      setPublicPoReadyAt(saved);
+      setReadyAtInput(toLocalDatetimeInput(saved));
+      setMessage({
+        type: "ok",
+        text: saved
+          ? `Jadwal Ready Open PO diatur ke ${formatDayDateTimeId(saved)} WIB.`
+          : "Jadwal Ready Open PO dikosongkan.",
+      });
+    });
+  }
+
   function openCreateModal() {
     setEditingOrderId(null);
     setPoCustomer("");
     setPoPhone("");
     setPoAddress("");
-    setPoPickupAt("");
+    setPoPickupAt(toLocalDatetimeInput(publicPoReadyAt));
     setPoPaidNow("UNPAID");
     setPoCart({});
     setShowFormModal(true);
@@ -429,7 +463,9 @@ export function PoClient({
       storeName: store.name,
       customerName: order.customer_name_snapshot ?? "Pelanggan",
       invoiceCode: order.invoice_code,
-      pickupLabel: order.pickup_at ? formatDateTimeId(order.pickup_at) : "Menyusul",
+      pickupLabel: order.pickup_at
+        ? `${formatDayDateTimeId(order.pickup_at)} WIB`
+        : "Menyusul",
       items: items.map((i) => ({
         name: i.product_name_snapshot,
         qty: i.qty,
@@ -495,7 +531,7 @@ export function PoClient({
               </span>
             </div>
             <p className="text-xs text-ink-muted mt-0.5">
-              Pilih kategori yang sedang dibuka di bawah. Link pelanggan dan form Tambah PO akan otomatis mengikuti kategori yang aktif.
+              Atur kategori &amp; jadwal ready Open PO sekali di bawah. Pelanggan langsung melihat jadwal ready-nya di link Open PO, dan pesanan otomatis memakai jadwal tersebut.
             </p>
           </div>
 
@@ -570,6 +606,48 @@ export function PoClient({
               </button>
             );
           })}
+        </div>
+
+        <div className="pt-2.5 border-t border-ink/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <label htmlFor="po-batch-ready" className="text-xs font-bold text-ink-muted">
+              Jadwal Ready Open PO:
+            </label>
+            <input
+              id="po-batch-ready"
+              type="datetime-local"
+              value={readyAtInput}
+              onChange={(e) => setReadyAtInput(e.target.value)}
+              className="h-10 px-2.5 tactile-input text-xs font-bold"
+            />
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() =>
+                handleSavePoReadyAt(
+                  readyAtInput ? new Date(readyAtInput).toISOString() : null
+                )
+              }
+              className="min-h-10 px-3 tactile-btn bg-mint text-ink font-extrabold text-xs"
+            >
+              Simpan Jadwal
+            </button>
+            {publicPoReadyAt && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => handleSavePoReadyAt(null)}
+                className="min-h-10 px-2.5 rounded-xl border-2 border-ink bg-canvas text-ink-muted font-bold text-xs"
+              >
+                Hapus
+              </button>
+            )}
+          </div>
+          {publicPoReadyAt && (
+            <span className="text-xs font-extrabold text-ink bg-peach/70 border border-ink px-2.5 py-1 rounded-full">
+              Ready: {formatDayDateTimeId(publicPoReadyAt)} WIB
+            </span>
+          )}
         </div>
       </section>
 

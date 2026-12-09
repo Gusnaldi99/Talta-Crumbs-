@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { PublicOpenPoClient } from "@/components/po/PublicOpenPoClient";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Form Open Pre-Order | Talta Crumbs",
+  description: "Pesan produk fresh baked Talta Crumbs langsung dari link Open PO.",
+};
 
 interface PublicCatalogResponse {
   store: {
@@ -10,6 +16,7 @@ interface PublicCatalogResponse {
     subtitle: string;
     public_po_enabled: boolean;
     public_po_categories?: string[];
+    public_po_ready_at?: string | null;
   };
   products: Array<{
     id: string;

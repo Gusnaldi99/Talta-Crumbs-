@@ -14,6 +14,11 @@ const jakartaPartsFormatter = new Intl.DateTimeFormat("en-CA", {
   hour12: false,
 });
 
+const jakartaWeekdayFormatter = new Intl.DateTimeFormat("id-ID", {
+  timeZone: STORE_TIMEZONE,
+  weekday: "long",
+});
+
 const MONTHS_SHORT_ID = [
   "Jan",
   "Feb",
@@ -70,6 +75,14 @@ export function formatDateTimeId(dateInput: string | Date): string {
   const p = getJakartaParts(dateInput);
   if (!p) return "-";
   return `${p.day} ${MONTHS_SHORT_ID[p.month - 1]} ${p.year}, ${p.hour}.${p.minute}`;
+}
+
+export function formatDayDateTimeId(dateInput: string | Date): string {
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  const p = getJakartaParts(d);
+  if (!p) return "-";
+  const weekday = jakartaWeekdayFormatter.format(d);
+  return `${weekday}, ${p.day} ${MONTHS_SHORT_ID[p.month - 1]} ${p.year}, ${p.hour}.${p.minute}`;
 }
 
 export function formatDateShortId(dateInput: string | Date): string {

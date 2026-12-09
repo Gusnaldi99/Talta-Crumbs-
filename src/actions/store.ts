@@ -103,6 +103,33 @@ export async function updatePublicPoCategoriesAction(categories: string[]) {
   return { success: true, categories: cleaned };
 }
 
+export async function updatePublicPoReadyAtAction(readyAtIso: string | null) {
+  let normalized: string | null = null;
+  if (readyAtIso && readyAtIso.trim()) {
+    const parsed = new Date(readyAtIso);
+    if (Number.isNaN(parsed.getTime())) {
+      return { error: "Format jadwal ready tidak valid." };
+    }
+    normalized = parsed.toISOString();
+  }
+
+  const { store } = await getAuthAndStore();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("stores")
+    .update({
+      public_po_ready_at: normalized,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", store.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/po");
+  revalidatePath(`/open-po/${store.id}`);
+  return { success: true, readyAt: normalized };
+}
+
 export async function signOutAction() {
   if (isSupabaseConfigured()) {
     const supabase = await createClient();
