@@ -45,22 +45,26 @@ export default async function KasirPage() {
     ((packItemRes.data ?? []) as PackagingItemRow[]).map((p) => [p.id, p])
   );
 
-  const packagingRules: PackagingRuleInput[] = ((packRuleRes.data ?? []) as PackagingRuleRow[])
-    .map((rule) => {
+  const packagingRules: PackagingRuleInput[] = ((packRuleRes.data ?? []) as PackagingRuleRow[]).flatMap(
+    (rule) => {
       const item = packItemMap.get(rule.packaging_item_id);
-      if (!item) return null;
-      return {
-        packagingItemId: item.id,
-        name: item.name,
-        unitCost: calculatePackagingUnitCost(item.pack_price, item.units_per_pack),
-        ruleType: rule.rule_type,
-        minQty: rule.min_qty,
-        maxQty: rule.max_qty,
-        qtyUsed: rule.qty_used,
-        isActive: rule.is_active,
-      };
-    })
-    .filter((r): r is PackagingRuleInput => r !== null);
+      if (!item) return [];
+      return [
+        {
+          packagingItemId: item.id,
+          name: item.name,
+          category: rule.category || "Cookies",
+          unitCost: calculatePackagingUnitCost(item.pack_price, item.units_per_pack),
+          ruleType: rule.rule_type,
+          minQty: rule.min_qty,
+          maxQty: rule.max_qty,
+          stepSize: rule.step_size,
+          qtyUsed: rule.qty_used,
+          isActive: rule.is_active,
+        },
+      ];
+    }
+  );
 
   return (
     <KasirClient

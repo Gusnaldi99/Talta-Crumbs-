@@ -62,10 +62,12 @@ export interface PackagingItemRow {
 export interface PackagingRuleRow {
   id: string;
   store_id: string;
+  category: string;
   packaging_item_id: string;
-  rule_type: "PER_PCS" | "PER_ORDER" | "QTY_RANGE";
+  rule_type: "PER_PCS" | "PER_ORDER" | "QTY_RANGE" | "PER_STEP";
   min_qty: number;
   max_qty: number | null;
+  step_size: number | null;
   qty_used: number;
   is_active: boolean;
 }
@@ -78,6 +80,7 @@ export interface ProductRow {
   image_url: string | null;
   yield_per_batch: number;
   target_margin_pct: number;
+  manual_hpp: number;
   selling_price: number;
   is_active: boolean;
   updated_at: string;

@@ -73,17 +73,19 @@
   }
 }
 
-.tactile-card {
-  background-color: var(--bg-surface);
-  border: 2px solid var(--ink-primary);
-  border-radius: 18px;
-}
+@layer components {
+  .tactile-card {
+    background-color: var(--bg-surface);
+    border: 2px solid var(--ink-primary);
+    border-radius: 18px;
+  }
 
-.tactile-card-raised {
-  background-color: var(--bg-surface);
-  border: 2px solid var(--ink-primary);
-  border-radius: 18px;
-  box-shadow: 3px 3px 0px var(--ink-primary);
+  .tactile-card-raised {
+    background-color: var(--bg-surface);
+    border: 2px solid var(--ink-primary);
+    border-radius: 18px;
+    box-shadow: 3px 3px 0px var(--ink-primary);
+  }
 }
 
 .tactile-btn {

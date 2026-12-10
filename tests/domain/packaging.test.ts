@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   calculateOrderPackaging,
+  calculateOrderPackagingByCategory,
   aggregateOrdersPackaging,
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
@@ -105,5 +106,46 @@ describe("Dynamic Order Packaging Engine", () => {
     const res = calculateOrderPackaging(0, DEFAULT_RULES);
     expect(res.items).toEqual([]);
     expect(res.totalPackagingCost).toBe(0);
+  });
+
+  it("applies category-specific rules and PER_STEP multiples for Saltbread without leaking Cookies rules", () => {
+    const categoryRules: PackagingRuleInput[] = [
+      ...DEFAULT_RULES.map((r) => ({ ...r, category: "Cookies" })),
+      {
+        packagingItemId: "opp15",
+        name: "Plastik OPP 10x15",
+        category: "Saltbread",
+        unitCost: 150,
+        ruleType: "QTY_RANGE",
+        minQty: 1,
+        maxQty: 1,
+        qtyUsed: 1,
+        isActive: true,
+      },
+      {
+        packagingItemId: "paper-m",
+        name: "Paper Bag M",
+        category: "Saltbread",
+        unitCost: 1000,
+        ruleType: "PER_STEP",
+        minQty: 6,
+        maxQty: null,
+        stepSize: 3,
+        qtyUsed: 1,
+        isActive: true,
+      },
+    ];
+
+    const res1 = calculateOrderPackagingByCategory(
+      [{ category: "Saltbread", qty: 1 }],
+      categoryRules
+    );
+    expect(res1.items.map((i) => `${i.name}:${i.qty}`)).toEqual(["Plastik OPP 10x15:1"]);
+
+    const res7 = calculateOrderPackagingByCategory(
+      [{ category: "Saltbread", qty: 7 }],
+      categoryRules
+    );
+    expect(res7.items.map((i) => `${i.name}:${i.qty}`)).toEqual(["Paper Bag M:3"]);
   });
 });

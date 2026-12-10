@@ -5,14 +5,11 @@ import {
   calculatePackagingUnitCost,
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
-import type { ProductRecipeMapEntry } from "@/lib/domain/preorder";
 import type {
   CustomerRow,
-  IngredientRow,
   PackagingItemRow,
   PackagingRuleRow,
   ProductRow,
-  RecipeItemRow,
   TransactionItemRow,
   TransactionRow,
 } from "@/lib/supabase/types";
@@ -25,8 +22,6 @@ export default async function PoPage() {
     ordersRes,
     productsRes,
     customersRes,
-    recipesRes,
-    ingredientsRes,
     packItemsRes,
     packRulesRes,
   ] = await Promise.all([
@@ -48,8 +43,6 @@ export default async function PoPage() {
       .select("*")
       .eq("store_id", store.id)
       .order("last_order_at", { ascending: false, nullsFirst: false }),
-    supabase.from("recipe_items").select("*").eq("store_id", store.id),
-    supabase.from("ingredients").select("*").eq("store_id", store.id),
     supabase
       .from("packaging_items")
       .select("*")
@@ -76,48 +69,29 @@ export default async function PoPage() {
   }
 
   const products = (productsRes.data ?? []) as ProductRow[];
-  const recipes = (recipesRes.data ?? []) as RecipeItemRow[];
-  const ingMap = new Map(
-    ((ingredientsRes.data ?? []) as IngredientRow[]).map((i) => [i.id, i])
-  );
-
-  const recipesByProductId: Record<string, ProductRecipeMapEntry> = {};
-  for (const prod of products) {
-    recipesByProductId[prod.id] = {
-      yieldPerBatch: prod.yield_per_batch,
-      recipeItems: recipes
-        .filter((r) => r.product_id === prod.id)
-        .map((r) => {
-          const ing = ingMap.get(r.ingredient_id);
-          return {
-            ingredientId: r.ingredient_id,
-            name: ing?.name ?? "Bahan",
-            baseUnit: ing?.base_unit ?? "gram",
-            quantityUsed: Number(r.quantity_used),
-          };
-        }),
-    };
-  }
-
   const packItemMap = new Map(
     ((packItemsRes.data ?? []) as PackagingItemRow[]).map((p) => [p.id, p])
   );
-  const packagingRules: PackagingRuleInput[] = ((packRulesRes.data ?? []) as PackagingRuleRow[])
-    .map((rule) => {
+  const packagingRules: PackagingRuleInput[] = ((packRulesRes.data ?? []) as PackagingRuleRow[]).flatMap(
+    (rule) => {
       const item = packItemMap.get(rule.packaging_item_id);
-      if (!item) return null;
-      return {
-        packagingItemId: item.id,
-        name: item.name,
-        unitCost: calculatePackagingUnitCost(item.pack_price, item.units_per_pack),
-        ruleType: rule.rule_type,
-        minQty: rule.min_qty,
-        maxQty: rule.max_qty,
-        qtyUsed: rule.qty_used,
-        isActive: rule.is_active,
-      };
-    })
-    .filter((r): r is PackagingRuleInput => r !== null);
+      if (!item) return [];
+      return [
+        {
+          packagingItemId: item.id,
+          name: item.name,
+          category: rule.category || "Cookies",
+          unitCost: calculatePackagingUnitCost(item.pack_price, item.units_per_pack),
+          ruleType: rule.rule_type,
+          minQty: rule.min_qty,
+          maxQty: rule.max_qty,
+          stepSize: rule.step_size,
+          qtyUsed: rule.qty_used,
+          isActive: rule.is_active,
+        },
+      ];
+    }
+  );
 
   return (
     <PoClient
@@ -126,7 +100,6 @@ export default async function PoPage() {
       orderItems={orderItems}
       products={products}
       customers={(customersRes.data ?? []) as CustomerRow[]}
-      recipesByProductId={recipesByProductId}
       packagingRules={packagingRules}
     />
   );

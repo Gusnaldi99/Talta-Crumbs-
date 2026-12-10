@@ -368,54 +368,54 @@ export function PublicOpenPoClient({
                     <div
                       key={product.id}
                       className={cn(
-                        "p-3 rounded-2xl border-2 border-ink flex items-center justify-between gap-3",
+                        "p-2.5 sm:p-3 rounded-2xl border-2 border-ink flex items-center justify-between gap-2.5",
                         qty > 0 ? "bg-lilac/30" : "bg-canvas"
                       )}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-14 h-14 rounded-xl border border-ink/30 bg-muted overflow-hidden shrink-0 flex items-center justify-center">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="w-11 h-11 rounded-xl border border-ink/30 bg-muted overflow-hidden shrink-0 flex items-center justify-center">
                           {product.image_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={product.image_url}
                               alt={product.name}
-                              width={56}
-                              height={56}
+                              width={44}
+                              height={44}
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <Cookie className="w-6 h-6 text-ink-muted" aria-hidden={true} />
+                            <Cookie className="w-5 h-5 text-ink-muted" aria-hidden={true} />
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <p className="font-extrabold text-sm text-ink truncate">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-extrabold text-sm text-ink leading-snug break-words">
                             {product.name}
                           </p>
-                          <p className="text-sm font-bold text-[#7E22CE] tabular-nums">
+                          <p className="text-xs font-bold text-[#7E22CE] tabular-nums mt-0.5">
                             {formatRupiah(product.selling_price)}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           aria-label={`Kurangi ${product.name}`}
                           onClick={() => changeQty(product.id, -1)}
-                          className="w-11 h-11 rounded-xl border-2 border-ink bg-surface flex items-center justify-center"
+                          className="w-8 h-8 rounded-lg border-2 border-ink bg-surface flex items-center justify-center"
                         >
-                          <Minus className="w-4 h-4" aria-hidden={true} />
+                          <Minus className="w-3.5 h-3.5" aria-hidden={true} />
                         </button>
-                        <span className="w-7 text-center font-extrabold text-sm tabular-nums">
+                        <span className="w-6 text-center font-extrabold text-sm tabular-nums">
                           {qty}
                         </span>
                         <button
                           type="button"
                           aria-label={`Tambah ${product.name}`}
                           onClick={() => changeQty(product.id, 1)}
-                          className="w-11 h-11 rounded-xl border-2 border-ink bg-lilac flex items-center justify-center"
+                          className="w-8 h-8 rounded-lg border-2 border-ink bg-lilac flex items-center justify-center"
                         >
-                          <Plus className="w-4 h-4" aria-hidden={true} />
+                          <Plus className="w-3.5 h-3.5" aria-hidden={true} />
                         </button>
                       </div>
                     </div>

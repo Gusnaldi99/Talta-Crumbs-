@@ -5,19 +5,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthAndStore } from "@/actions/store";
-import { calculateBatchHpp } from "@/lib/domain/hpp";
 import {
-  calculateOrderPackaging,
+  calculateOrderPackagingByCategory,
   calculatePackagingUnitCost,
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
 import { formatJakartaYymmdd } from "@/lib/format";
 import type {
-  IngredientRow,
   PackagingItemRow,
   PackagingRuleRow,
   ProductRow,
-  RecipeItemRow,
   TransactionItemRow,
   TransactionRow,
 } from "@/lib/supabase/types";
@@ -70,18 +67,12 @@ async function computeOrderSnapshots(
 ) {
   const productIds = items.map((i) => i.product_id);
 
-  const [prodRes, recipeRes, ingRes, packItemRes, packRuleRes] = await Promise.all([
+  const [prodRes, packItemRes, packRuleRes] = await Promise.all([
     supabase
       .from("products")
       .select("*")
       .eq("store_id", storeId)
       .in("id", productIds),
-    supabase
-      .from("recipe_items")
-      .select("*")
-      .eq("store_id", storeId)
-      .in("product_id", productIds),
-    supabase.from("ingredients").select("*").eq("store_id", storeId),
     supabase
       .from("packaging_items")
       .select("*")
@@ -97,10 +88,6 @@ async function computeOrderSnapshots(
   const prodMap = new Map(
     ((prodRes.data ?? []) as ProductRow[]).map((p) => [p.id, p])
   );
-  const recipes = (recipeRes.data ?? []) as RecipeItemRow[];
-  const ingMap = new Map(
-    ((ingRes.data ?? []) as IngredientRow[]).map((i) => [i.id, i])
-  );
   const packItemMap = new Map(
     ((packItemRes.data ?? []) as PackagingItemRow[]).map((p) => [p.id, p])
   );
@@ -108,7 +95,7 @@ async function computeOrderSnapshots(
 
   let totalAmount = 0;
   let totalHpp = 0;
-  let totalCookiesQty = 0;
+  const categoryItems: Array<{ category: string; qty: number }> = [];
 
   const itemSnapshots: Array<{
     product_id: string;
@@ -124,23 +111,15 @@ async function computeOrderSnapshots(
       return { error: "Salah satu produk tidak ditemukan." as const };
     }
 
-    const prodRecipes = recipes
-      .filter((r) => r.product_id === product.id)
-      .map((r) => {
-        const ing = ingMap.get(r.ingredient_id);
-        return {
-          purchasePrice: ing?.purchase_price ?? 0,
-          conversionRate: Number(ing?.conversion_rate ?? 1),
-          quantityUsed: Number(r.quantity_used),
-        };
-      });
-
-    const { unitHpp } = calculateBatchHpp(prodRecipes, product.yield_per_batch);
+    const unitHpp = Number(product.manual_hpp ?? 0);
     const unitPrice = Number(product.selling_price);
 
     totalAmount += unitPrice * reqItem.qty;
     totalHpp += unitHpp * reqItem.qty;
-    totalCookiesQty += reqItem.qty;
+    categoryItems.push({
+      category: product.category || "Cookies",
+      qty: reqItem.qty,
+    });
 
     itemSnapshots.push({
       product_id: product.id,
@@ -151,24 +130,26 @@ async function computeOrderSnapshots(
     });
   }
 
-  const ruleInputs: PackagingRuleInput[] = packRules
-    .map((rule) => {
-      const pItem = packItemMap.get(rule.packaging_item_id);
-      if (!pItem) return null;
-      return {
+  const ruleInputs: PackagingRuleInput[] = packRules.flatMap((rule) => {
+    const pItem = packItemMap.get(rule.packaging_item_id);
+    if (!pItem) return [];
+    return [
+      {
         packagingItemId: pItem.id,
         name: pItem.name,
+        category: rule.category || "Cookies",
         unitCost: calculatePackagingUnitCost(pItem.pack_price, pItem.units_per_pack),
         ruleType: rule.rule_type,
         minQty: rule.min_qty,
         maxQty: rule.max_qty,
+        stepSize: rule.step_size,
         qtyUsed: rule.qty_used,
         isActive: rule.is_active,
-      };
-    })
-    .filter((r): r is PackagingRuleInput => r !== null);
+      },
+    ];
+  });
 
-  const packagingCalc = calculateOrderPackaging(totalCookiesQty, ruleInputs);
+  const packagingCalc = calculateOrderPackagingByCategory(categoryItems, ruleInputs);
 
   return {
     totalAmount,

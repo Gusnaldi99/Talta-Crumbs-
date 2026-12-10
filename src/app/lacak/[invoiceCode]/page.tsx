@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { PublicQrisCard } from "@/components/po/PublicQrisCard";
+import { PublicPoAutoRefresh } from "@/components/po/PublicPoAutoRefresh";
 import { formatDateTimeId, formatDayDateTimeId, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -132,9 +133,12 @@ export default async function PublicPoTrackingPage({
   const po = data as PublicPoStatus;
   const isCancelled = po.payment_status === "VOIDED" || po.payment_status === "CANCELLED";
   const activeStep = getStepIndex(po.production_status);
+  const shouldAutoRefresh =
+    !isCancelled && (po.payment_status !== "PAID" || po.production_status !== "COMPLETED");
 
   return (
     <main className="min-h-screen bg-canvas py-6 px-4">
+      <PublicPoAutoRefresh active={shouldAutoRefresh} />
       <div className="max-w-lg mx-auto space-y-5">
         <header className="tactile-card-raised bg-lilac p-5 text-center space-y-1">
           <p className="text-xs font-extrabold uppercase tracking-wide text-ink/80">

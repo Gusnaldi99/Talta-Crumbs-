@@ -18,7 +18,7 @@ import type {
   TransactionRow,
 } from "@/lib/supabase/types";
 import {
-  calculateOrderPackaging,
+  calculateOrderPackagingByCategory,
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
 import { createOrderAction } from "@/actions/orders";
@@ -67,7 +67,13 @@ export function KasirClient({
     0
   );
 
-  const packagingPreview = calculateOrderPackaging(totalQty, packagingRules);
+  const packagingPreview = calculateOrderPackagingByCategory(
+    cartEntries.map((e) => ({
+      category: e.product.category || "Cookies",
+      qty: e.qty,
+    })),
+    packagingRules
+  );
   const cashNumber = Number(cashInput || 0);
   const changeAmount = Math.max(0, cashNumber - totalAmount);
 
@@ -195,7 +201,7 @@ export function KasirClient({
             <div className="tactile-card p-8 text-center space-y-2">
               <p className="font-bold text-ink">Belum ada produk.</p>
               <p className="text-sm text-ink-muted">
-                Tambahkan produk di halaman <strong>Resep</strong> terlebih dahulu.
+                Tambahkan produk di halaman <strong>Katalog</strong> terlebih dahulu.
               </p>
             </div>
           ) : (

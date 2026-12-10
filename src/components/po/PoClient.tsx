@@ -31,11 +31,9 @@ import type {
 import {
   buildPreOrderWhatsAppMessage,
   summarizePoByVariant,
-  summarizePoIngredients,
-  type ProductRecipeMapEntry,
 } from "@/lib/domain/preorder";
 import {
-  aggregateOrdersPackaging,
+  aggregateOrdersPackagingByCategory,
   type PackagingRuleInput,
 } from "@/lib/domain/packaging";
 import {
@@ -56,7 +54,6 @@ import { ReceiptModal } from "@/components/pos/ReceiptCard";
 import {
   formatDateTimeId,
   formatDayDateTimeId,
-  formatNumberId,
   formatRupiah,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -67,7 +64,6 @@ interface Props {
   orderItems: TransactionItemRow[];
   products: ProductRow[];
   customers: CustomerRow[];
-  recipesByProductId: Record<string, ProductRecipeMapEntry>;
   packagingRules: PackagingRuleInput[];
 }
 
@@ -90,7 +86,6 @@ export function PoClient({
   orderItems,
   products,
   customers,
-  recipesByProductId,
   packagingRules,
 }: Props) {
   const [isPending, startTransition] = useTransition();
@@ -192,10 +187,18 @@ export function PoClient({
     })),
   }));
 
+  const productCatById = new Map(
+    products.map((p) => [p.id, p.category || "Cookies"])
+  );
+
   const variantTotals = summarizePoByVariant(summarySource);
-  const ingredientNeeds = summarizePoIngredients(summarySource, recipesByProductId);
-  const packagingNeeds = aggregateOrdersPackaging(
-    summarySource.map((o) => o.items.reduce((s, i) => s + i.qty, 0)),
+  const packagingNeeds = aggregateOrdersPackagingByCategory(
+    summarySource.map((o) =>
+      o.items.map((i) => ({
+        category: i.productId ? (productCatById.get(i.productId) ?? "Cookies") : "Cookies",
+        qty: i.qty,
+      }))
+    ),
     packagingRules
   );
 
@@ -693,7 +696,7 @@ export function PoClient({
       </div>
 
       {/* Summary Banner */}
-      <section className="tactile-card-raised bg-ink text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+      <section className="tactile-card-raised bg-ink text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="flex items-center gap-5 sm:gap-8">
           <div>
             <p className="text-xs text-white/75 font-semibold">PO Ditampilkan</p>
@@ -717,10 +720,10 @@ export function PoClient({
                 type="button"
                 disabled={isPending}
                 onClick={handleBulkNextStatus}
-                className="min-h-11 px-4 rounded-xl border-2 border-white bg-mint text-ink font-extrabold text-xs sm:text-sm"
+                className="min-h-10 px-3.5 rounded-xl border-2 border-white bg-mint text-ink font-extrabold text-xs sm:text-sm"
               >
                 {statusTab === "WAITING"
-                  ? `Buat Semua (${filteredOrders.length})`
+                  ? `Proses Semua (${filteredOrders.length})`
                   : statusTab === "BAKING"
                     ? `Siapkan Semua (${filteredOrders.length})`
                     : `Selesaikan Semua (${filteredOrders.length})`}
@@ -729,10 +732,10 @@ export function PoClient({
           <button
             type="button"
             onClick={() => setShowNeeds(true)}
-            className="min-h-11 px-4 rounded-xl border-2 border-white bg-lilac text-ink font-extrabold text-sm flex items-center gap-2"
+            className="min-h-10 px-3.5 rounded-xl border-2 border-white bg-lilac text-ink font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5"
           >
-            <ClipboardList className="w-4 h-4" aria-hidden={true} />
-            <span>Bahan &amp; Packing</span>
+            <Package className="w-4 h-4" aria-hidden={true} />
+            <span>Kebutuhan Packing</span>
           </button>
         </div>
       </section>
@@ -980,13 +983,13 @@ export function PoClient({
         </div>
       )}
 
-      {/* Modal Rekap Kebutuhan Bahan & Packing */}
+      {/* Modal Rekap Kebutuhan Packing */}
       {showNeeds && (
         <div
           className="fixed inset-0 z-50 bg-ink/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Rekap Kebutuhan Bahan dan Packing PO"
+          aria-label="Rekap Kebutuhan Packing PO"
           onClick={() => setShowNeeds(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape") setShowNeeds(false);
@@ -998,45 +1001,22 @@ export function PoClient({
           >
             <div className="bg-surface px-5 py-4 border-b-2 border-ink flex items-center justify-between">
               <h2 className="font-extrabold text-base text-ink">
-                Rekap Bahan &amp; Packing ({filteredOrders.length} PO)
+                Kebutuhan Packing ({filteredOrders.length} PO)
               </h2>
               <button
                 type="button"
                 onClick={() => setShowNeeds(false)}
-                aria-label="Tutup rekap bahan"
+                aria-label="Tutup rekap packing"
                 className="w-11 h-11 rounded-xl border-2 border-ink bg-muted flex items-center justify-center"
               >
                 <X className="w-5 h-5" aria-hidden={true} />
               </button>
             </div>
 
-            <div className="p-5 space-y-5 overflow-y-auto">
-              <div className="space-y-2">
-                <h3 className="font-extrabold text-sm text-ink">1. Total Bahan Baku Adonan</h3>
-                {ingredientNeeds.length === 0 ? (
-                  <p className="text-xs text-ink-muted">
-                    Belum ada bahan yang terhitung (pastikan produk sudah memiliki resep).
-                  </p>
-                ) : (
-                  <div className="tactile-card divide-y divide-ink/15">
-                    {ingredientNeeds.map((ing) => (
-                      <div
-                        key={ing.ingredientId}
-                        className="px-4 py-2.5 flex items-center justify-between text-sm"
-                      >
-                        <span className="font-bold text-ink">{ing.name}</span>
-                        <span className="font-extrabold tabular-nums">
-                          {formatNumberId(ing.totalQuantity)} {ing.baseUnit}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
+            <div className="p-5 space-y-4 overflow-y-auto">
               <div className="space-y-2">
                 <h3 className="font-extrabold text-sm text-ink">
-                  2. Total Kebutuhan Packing ({formatRupiah(packagingNeeds.totalPackagingCost)})
+                  Total Kebutuhan Packing ({formatRupiah(packagingNeeds.totalPackagingCost)})
                 </h3>
                 {packagingNeeds.items.length === 0 ? (
                   <p className="text-xs text-ink-muted">Tidak ada item packing aktif.</p>
@@ -1187,8 +1167,8 @@ export function PoClient({
                     {modalProducts.length === 0 ? (
                       <p className="text-xs text-[#991B1B] font-semibold">
                         {publicPoCategories.length > 0
-                          ? `Belum ada produk di kategori ${publicPoCategories.join(", ")}. Tambahkan dulu di halaman Resep.`
-                          : "Tambahkan produk dulu di halaman Resep."}
+                          ? `Belum ada produk di kategori ${publicPoCategories.join(", ")}. Tambahkan dulu di halaman Katalog.`
+                          : "Tambahkan produk dulu di halaman Katalog."}
                       </p>
                     ) : (
                       <div className="space-y-2">
@@ -1197,15 +1177,17 @@ export function PoClient({
                           return (
                             <div
                               key={p.id}
-                              className="tactile-card p-3 flex items-center justify-between gap-2"
+                              className="tactile-card p-2.5 sm:p-3 flex items-center justify-between gap-2.5"
                             >
-                              <div>
-                                <p className="font-bold text-sm text-ink">{p.name}</p>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-sm text-ink leading-snug break-words">
+                                  {p.name}
+                                </p>
                                 <p className="text-xs text-ink-muted tabular-nums">
                                   {formatRupiah(p.selling_price)}
                                 </p>
                               </div>
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
                                   aria-label={`Kurangi ${p.name}`}
@@ -1215,11 +1197,11 @@ export function PoClient({
                                       [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
                                     }))
                                   }
-                                  className="w-10 h-10 rounded-xl border-2 border-ink bg-canvas flex items-center justify-center"
+                                  className="w-8 h-8 rounded-lg border-2 border-ink bg-canvas flex items-center justify-center"
                                 >
-                                  <Minus className="w-4 h-4" aria-hidden={true} />
+                                  <Minus className="w-3.5 h-3.5" aria-hidden={true} />
                                 </button>
-                                <span className="w-7 text-center font-extrabold text-sm tabular-nums">
+                                <span className="w-6 text-center font-extrabold text-sm tabular-nums">
                                   {q}
                                 </span>
                                 <button
@@ -1231,9 +1213,9 @@ export function PoClient({
                                       [p.id]: (prev[p.id] ?? 0) + 1,
                                     }))
                                   }
-                                  className="w-10 h-10 rounded-xl border-2 border-ink bg-lilac flex items-center justify-center"
+                                  className="w-8 h-8 rounded-lg border-2 border-ink bg-lilac flex items-center justify-center"
                                 >
-                                  <Plus className="w-4 h-4" aria-hidden={true} />
+                                  <Plus className="w-3.5 h-3.5" aria-hidden={true} />
                                 </button>
                               </div>
                             </div>

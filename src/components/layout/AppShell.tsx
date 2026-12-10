@@ -30,9 +30,9 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/kasir", label: "Kasir", icon: ShoppingBag, primaryMobile: true },
   { href: "/po", label: "Pre-Order", icon: ClipboardList, primaryMobile: true },
-  { href: "/resep", label: "Resep", icon: BookOpen, primaryMobile: true },
+  { href: "/katalog", label: "Katalog", icon: BookOpen, primaryMobile: true },
   { href: "/", label: "Laporan", icon: BarChart3, primaryMobile: true },
-  { href: "/bahan", label: "Bahan & Packing", icon: Package },
+  { href: "/packing", label: "Packing", icon: Package },
   { href: "/biaya", label: "Biaya", icon: Wallet },
   { href: "/pelanggan", label: "Pelanggan", icon: Users },
   { href: "/pengaturan", label: "Pengaturan", icon: Settings },
